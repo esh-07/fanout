@@ -118,6 +118,9 @@ class Engine:
         return self.clock.now()
 
     def add_request(self, req: Request) -> None:
+        limit = min(self.cfg.max_model_len, self.model.cfg.max_position)
+        if len(req.prompt) + req.params.max_tokens > limit:
+            raise ValueError("prompt + max_tokens exceeds max_model_len")
         if req.n > 1 and self.cfg.fork:
             self.scheduler.add(Sequence(next(self._ids), req, completion=None, fork_n=req.n))
         else:

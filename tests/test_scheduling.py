@@ -81,6 +81,14 @@ def test_prefix_cache_reuses_shared_prompt_and_recompute(model64):
     assert eng.stats.prefix_hit_tokens == 3 * 40
 
 
+def test_request_longer_than_max_model_len_is_rejected(model64):
+    params = SamplingParams(temperature=0.0, max_tokens=40, ignore_eos=True)
+    for reserve in (False, True):
+        eng = Engine(model64, EngineConfig(num_blocks=64, block_size=4, max_model_len=32, reserve_full=reserve))
+        with pytest.raises(ValueError, match="max_model_len"):
+            eng.add_request(Request(0, list(range(20)), params, seeds=[0]))
+
+
 def test_request_that_cannot_fit_raises(model64):
     params = SamplingParams(temperature=0.0, max_tokens=4, ignore_eos=True)
     eng = Engine(model64, EngineConfig(num_blocks=4, block_size=4, max_batched_tokens=64))

@@ -24,7 +24,8 @@ class SchedulerConfig:
     max_batched_tokens: int = 512
     max_model_len: int = 1024
     # Reserve prompt + max_tokens at admission, as an engine with one
-    # contiguous KV region per sequence must. Never preempts, wastes memory.
+    # contiguous KV region per sequence must. Never preempts (the engine
+    # rejects requests longer than max_model_len), wastes memory.
     reserve_full: bool = False
     prefix_cache: bool = False
     # Publish a block's hash as soon as it is allocated for a chunk that will
@@ -132,8 +133,7 @@ class Scheduler:
             nc = len(hits) * bs
             n = min(seq.num_tokens - nc, prefill_budget)
             if self.cfg.reserve_full:
-                limit = min(seq.prompt_len + seq.request.params.max_tokens, self.cfg.max_model_len)
-                need = cdiv(limit, bs)
+                need = cdiv(seq.prompt_len + seq.request.params.max_tokens, bs) - len(hits)
             else:
                 need = cdiv(nc + n, bs) - len(hits)
             revived = sum(1 for b in hits if self.alloc.ref_count[b] == 0)
