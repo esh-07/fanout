@@ -1,6 +1,6 @@
 """Benchmarks behind every number in the README.
 
-    python scripts/bench.py all --jobs 4   # ~15 min on 4 cores (what bench.sh runs)
+    python scripts/bench.py all --jobs 4   # ~25 min on 4 cores (what bench.sh runs)
     python scripts/bench.py all            # ~30 min, everything on one core
     python scripts/bench.py main --quick   # smoke run
 

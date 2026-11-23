@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Every number and figure in the README. The timed runs go first, alone; the
-# sweeps then run as four single-threaded processes. About 15 minutes on 4 cores.
+# sweeps then run as four single-threaded processes. About 25 minutes on 4 cores.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1

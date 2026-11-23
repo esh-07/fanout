@@ -1,6 +1,6 @@
 # fanout
 
-A small LLM inference engine (paged KV cache, continuous batching, chunked prefill, copy-on-write group fork), written to measure what each of those buys for GRPO-style rollouts, where every prompt is sampled G times. On 32 prompts × 8 completions with long-tailed output lengths and a 4 GiB KV budget (32k token slots), the full stack prefills each prompt once instead of eight times and finishes in 517 steps where static batching, given the same memory, takes 3,397. Replayed through a roofline model of an 8B model on an H100, that is 6.7× the throughput of static batching and 1.4× that of paged attention alone (1.33× and 1.39× on two other draws of the same workload shape). Those gaps depend heavily on memory pressure, which a workload this small only creates because the pool is small; the memory sweep below goes up to the roughly 50 GB of KV a real H100 would have.
+A small LLM inference engine (paged KV cache, continuous batching, chunked prefill, copy-on-write group fork), written to measure what each of those buys for GRPO-style rollouts, where every prompt is sampled G times. On 32 prompts × 8 completions with long-tailed output lengths and a 4 GiB KV budget (32k token slots), the full stack prefills each prompt once instead of eight times and finishes in 517 steps where static batching, given the same memory, takes 3,397. Replayed through a roofline model of an 8B model on an H100, that is 6.7× the throughput of static batching and 1.4× that of paged attention alone (1.33× and 1.39× on two other draws of the same workload shape). Those gaps depend heavily on memory pressure, which a workload this small only creates because the pool is small. With the roughly 50 GB of KV a real H100 has for this model (a 400k-slot pool, in the memory sweep below), they shrink to 2.2× over static batching and 1.28× over paged attention, and what's left is padding and finished rows on one side and prefill on the other.
 
 ![main results](figures/main.png)
 
@@ -91,12 +91,12 @@ All six engines produced the same 256 completions, token for token, even in floa
 <!-- BEGIN:main -->
 | engine | modeled tok/s, 8B on H100 | measured tok/s, CPU | mean running | peak KV held / live | prompt tokens computed | computed per generated | preemptions |
 |:---|---:|---:|---:|---:|---:|---:|---:|
-| static batching | 1,448 (1.00x) | 429 (1.00x) | 10 | 30.5k / 13.0k | 42.3k + 17.1k padding | 5.10 | 0 |
-| continuous, contiguous KV | 4,698 (3.24x) | 1,163 (2.71x) | 31 | 32.4k / 13.8k | 42.3k | 2.17 | 0 |
-| continuous, paged KV | 6,698 (4.63x) | 1,161 (2.70x) | 54 | 32.7k / 31.5k | 43.9k | 2.22 | 9 |
-| paged + prefix cache | 8,367 (5.78x) | 1,270 (2.96x) | 66 | 31.2k / 29.3k | 24.5k | 1.68 | 0 |
-| paged + prefix cache, eager publish | 9,510 (6.57x) | 1,365 (3.18x) | 69 | 19.2k / 18.3k | 7.0k | 1.19 | 0 |
-| paged + group fork | 9,643 (6.66x) | 1,346 (3.14x) | 69 | 19.2k / 18.4k | 5.3k | 1.14 | 0 |
+| static batching | 1,448 (1.00x) | 403 (1.00x) | 10 | 30.5k / 13.0k | 42.3k + 17.1k padding | 5.10 | 0 |
+| continuous, contiguous KV | 4,698 (3.24x) | 1,086 (2.69x) | 31 | 32.4k / 13.8k | 42.3k | 2.17 | 0 |
+| continuous, paged KV | 6,698 (4.63x) | 1,066 (2.65x) | 54 | 32.7k / 31.5k | 43.9k | 2.22 | 9 |
+| paged + prefix cache | 8,367 (5.78x) | 1,080 (2.68x) | 66 | 31.2k / 29.3k | 24.5k | 1.68 | 0 |
+| paged + prefix cache, eager publish | 9,510 (6.57x) | 1,262 (3.13x) | 69 | 19.2k / 18.3k | 7.0k | 1.19 | 0 |
+| paged + group fork | 9,643 (6.66x) | 1,264 (3.14x) | 69 | 19.2k / 18.4k | 5.3k | 1.14 | 0 |
 <!-- END:main -->
 
 "Mean running" is sequences still generating per step; static batching computes all 40 rows of a batch whether they are done or not. "Peak KV held / live" is slots allocated or reserved at the peak, and how many of those hold a real token. "Prompt tokens computed" counts real prompt tokens, including any recomputed after preemption. Static batching also runs left padding through the model; that is shown separately, and it counts toward its computed per generated.
@@ -120,12 +120,12 @@ The timeline shows the same thing over steps (log scale). Static batching repeat
 <!-- BEGIN:gather -->
 | bucket slack | KV blocks gathered (per layer) | relative | measured tok/s, CPU |
 |:---|---:|---:|---:|
-| none (pad to longest) | 0.89M | 1.00 | 975 |
-| 1.3 | 0.79M | 0.89 | 1,125 |
-| 1.1 | 0.70M | 0.78 | 1,233 |
+| none (pad to longest) | 0.89M | 1.00 | 940 |
+| 1.3 | 0.79M | 0.89 | 1,161 |
+| 1.1 | 0.70M | 0.78 | 1,211 |
 <!-- END:gather -->
 
-There is no paged-attention kernel here: each step gathers every decode sequence's blocks into a workspace and hands that to SDPA, so each KV byte is read, written, and read again. A GPU kernel reads blocks in place. Sorting decodes by context length and padding only within buckets of similar length cuts the blocks gathered by 11% at the default slack of 1.3, and by 22% at 1.1. In the committed run (`results/gather.json`), slack 1.1 is also 9.6% faster than 1.3. Two runs of identical work at slack 1.3 (the main table's paged run and the gather run at 1.3, both 663 steps and 793,783 gathered blocks) differ by 3%, so the gain is probably real, but modest. It was slower on the small workload I first tuned on, which is why the default is still 1.3. Either way the padding is not the main cost; the copy is. On this machine (`scripts/profile_step.py`, paged engine mid-run), the gather takes 43% of step time, SDPA 29%, and the dense layers 13%.
+There is no paged-attention kernel here: each step gathers every decode sequence's blocks into a workspace and hands that to SDPA, so each KV byte is read, written, and read again. A GPU kernel reads blocks in place. Sorting decodes by context length and padding only within buckets of similar length cuts the blocks gathered by 11% at the default slack of 1.3, and by 22% at 1.1. In the committed run (`results/gather.json`), slack 1.1 is 4.3% faster than 1.3; an earlier full run gave 9.6%. Two runs of identical work at slack 1.3 (the main table's paged run and the gather run at 1.3, both 663 steps and 793,783 gathered blocks) differ by 9% in this run, so on this machine the difference is within noise. It was slower on the small workload I first tuned on, which is why the default is still 1.3. Either way the padding is not the main cost; the copy is. On this machine (`scripts/profile_step.py`, paged engine mid-run), the gather takes 43% of step time, SDPA 29%, and the dense layers 13%.
 
 ### Group size
 
@@ -134,28 +134,29 @@ There is no paged-attention kernel here: each step gathers every decode sequence
 <!-- BEGIN:group_sweep -->
 | G | prompt tokens per completion | peak KV held | mean running | modeled speedup | CPU speedup |
 |:---|---:|---:|---:|---:|---:|
-| 1 | 162 → 162 | 32.5k → 32.5k | 49 → 49 | 1.00x | 1.02x |
-| 2 | 165 → 82 | 32.7k → 32.0k | 50 → 56 | 1.19x | 1.16x |
-| 4 | 159 → 39 | 32.6k → 22.8k | 48 → 57 | 1.33x | 1.20x |
-| 8 | 161 → 20 | 32.7k → 18.3k | 50 → 57 | 1.33x | 1.26x |
-| 16 | 168 → 10 | 32.7k → 16.3k | 50 → 58 | 1.38x | 1.35x |
+| 1 | 162 → 162 | 32.5k → 32.5k | 49 → 49 | 1.00x | 1.05x |
+| 2 | 165 → 82 | 32.7k → 32.0k | 50 → 56 | 1.19x | 1.04x |
+| 4 | 159 → 39 | 32.6k → 22.8k | 48 → 57 | 1.33x | 1.11x |
+| 8 | 161 → 20 | 32.7k → 18.3k | 50 → 57 | 1.33x | 1.18x |
+| 16 | 168 → 10 | 32.7k → 16.3k | 50 → 58 | 1.38x | 1.38x |
 <!-- END:group_sweep -->
 
 ![group sweep](figures/group_sweep.png)
 
-Prompt compute per completion falls as 1/G, as it should. Throughput doesn't keep up. The modeled gain from forking is 1.19× at G=2 and 1.33× at G=4, and then it changes little (1.33× at G=8, 1.38× at G=16). Differences that small are within what the workload draw alone moves: the same 32 × 8 setup gives 1.44× on the main table's draw, 1.33× here and 1.39× on the memory sweep's. From G=4 on, the fork engine is no longer short of memory (22.8k of 32.8k slots at peak), and its step count is within 2% of the 512-token longest completion. What's left to save is prefill, and that has diminishing returns: going from G=1 to G=2 removes half of all prompt compute, while going from G=8 to G=16 removes one sixteenth. On CPU the gain keeps growing with G (last column), because there prefill is a larger share of the cost and extra concurrency is worth less.
+Prompt compute per completion falls as 1/G, as it should. Throughput doesn't keep up. The modeled gain from forking is 1.19× at G=2 and 1.33× at G=4, and then it changes little (1.33× at G=8, 1.38× at G=16). Differences that small are within what the workload draw alone moves: the same 32 × 8 setup gives 1.44× on the main table's draw, 1.33× here and 1.39× on the memory sweep's. From G=4 on, the fork engine is no longer short of memory (22.8k of 32.8k slots at peak), and its step count is within 2% of the 512-token longest completion. What's left to save is prefill, and that has diminishing returns: going from G=1 to G=2 removes half of all prompt compute, while going from G=8 to G=16 removes one sixteenth. On CPU the gain mostly keeps growing with G (last column, 1.04× at G=2 to 1.38× at G=16), because there prefill is a larger share of the cost and extra concurrency is worth less.
 
 ### Memory
 
 Same shape of workload as the main table (32 prompts × 8, the same prompt- and output-length distributions), but a different draw (seed 2: 33.4k generated and 5.0k prompt tokens, against 35.8k and 5.3k), so the 32k row is close to the main table but not identical. KV pool from 8k to 400k token slots. Each cell is modeled tokens/s, then (mean running sequences, preemptions).
 
 <!-- BEGIN:memory_sweep -->
-| KV pool | contiguous | paged | paged + fork | fork + prefix cache |
-|:---|---:|---:|---:|---:|
-| 8k | 1,692 (10, 0) | 3,374 (22, 87) | 4,017 (27, 176) | 4,948 (32, 229) |
-| 16k | 2,967 (19, 0) | 5,009 (35, 37) | 7,155 (49, 29) | 7,476 (51, 36) |
-| 32k | 4,646 (31, 0) | 6,585 (52, 9) | 9,153 (64, 0) | 9,153 (64, 0) |
-| 64k | 6,147 (45, 0) | 7,130 (60, 0) | 9,153 (64, 0) | 9,153 (64, 0) |
+| KV pool | static | contiguous | paged | paged + fork | fork + prefix cache |
+|:---|---:|---:|---:|---:|---:|
+| 8k | 480 (3, 0) | 1,692 (10, 0) | 3,374 (22, 87) | 4,017 (27, 176) | 4,948 (32, 229) |
+| 16k | 725 (5, 0) | 2,967 (19, 0) | 5,009 (35, 37) | 7,155 (49, 29) | 7,476 (51, 36) |
+| 32k | 1,288 (9, 0) | 4,646 (31, 0) | 6,585 (52, 9) | 9,153 (64, 0) | 9,153 (64, 0) |
+| 64k | 1,963 (16, 0) | 6,147 (45, 0) | 7,130 (60, 0) | 9,153 (64, 0) | 9,153 (64, 0) |
+| 400k | 4,130 (65, 0) | 7,130 (60, 0) | 7,130 (60, 0) | 9,153 (64, 0) | 9,153 (64, 0) |
 <!-- END:memory_sweep -->
 
 ![memory sweep](figures/memory_sweep.png)
@@ -164,7 +165,7 @@ Paging's lead over up-front reservation is purely a memory effect, so it shrinks
 
 At 8k fork still beats plain paging (4,017 against 3,374 tok/s), but it preempted 176 times, and its prompt compute jumped from 5.0k (one prefill per prompt on this draw) to 31.6k tokens. A preempted child gives up its share of the prompt and comes back as a full-price sequence, so under heavy memory pressure fork degrades toward plain paging. Adding the eager prefix cache lets a resumed child find its group's prompt blocks again, as long as they haven't been evicted. At 8k slots that cuts prompt compute from 31.6k to 10.3k tokens and raises modeled throughput by 23%, even though it preempts more often (229 times), because each preemption is now cheap. With enough memory the two are identical.
 
-The 400k row is about the 50 GB of KV an 80 GB H100 would actually have for this model. There every sequence's full reservation fits at once (256 × 768 is 197k slots), so the contiguous engine runs exactly the paged engine's schedule, and static batching runs all 256 rows as a single batch. What still separates the engines at that size is not memory: static batching computes padding and finished rows, and fork saves prefill.
+The 400k row is about the 50 GB of KV an 80 GB H100 would actually have for this model. There every sequence's full reservation fits at once (256 × 768 is 197k slots), so the contiguous engine runs exactly the paged engine's schedule, and static batching runs all 256 rows as a single batch. What still separates the engines at that size is not memory: static batching computes padding and finished rows, and fork saves prefill. Fork is 2.2× static batching there and 1.28× plain paging, against 7.1× and 1.39× at 32k on this draw.
 
 ### Output-length spread
 
@@ -173,10 +174,10 @@ Static batching loses to continuous batching in two separate ways: every row res
 <!-- BEGIN:dispersion -->
 | sigma | static: share of compute on padding | contiguous vs static (modeled) | paged vs static (modeled) | paged vs static (CPU) |
 |:---|---:|---:|---:|---:|
-| 0.0 | 22% | 1.40x | 2.65x | 0.97x |
-| 0.4 | 48% | 2.60x | 2.72x | 2.48x |
-| 0.8 | 59% | 2.79x | 3.38x | 3.03x |
-| 1.2 | 58% | 2.90x | 3.74x | 2.65x |
+| 0.0 | 22% | 1.40x | 2.65x | 1.20x |
+| 0.4 | 48% | 2.60x | 2.72x | 2.16x |
+| 0.8 | 59% | 2.79x | 3.38x | 1.76x |
+| 1.2 | 58% | 2.90x | 3.74x | 2.87x |
 <!-- END:dispersion -->
 
 ![dispersion](figures/dispersion.png)
@@ -185,7 +186,7 @@ With no spread at all, every completion is 96 tokens. Continuous batching with u
 
 Paging's share moves the other way. At σ=0 it is worth 1.9× on top of continuous batching, because a 96-token completion uses less than a fifth of the 512 tokens reserved for it. At σ=0.4 it is worth almost nothing (1.04×): the paged run takes exactly as many steps as the longest completion has tokens (363), so the floor binds before memory does. The paged engine's absolute modeled throughput (not in the table) falls with spread for the same reason, from 10.4k tok/s at σ=0 to 5.1k at σ=0.4 and 4.6k at σ=0.8: a 128-completion batch can't finish faster than its longest member, and the longest member grows from 96 to 363 to 512 tokens. At σ=1.2 it climbs back to 5.5k, and static and contiguous rise too. The longest completion had already hit the 512-token cap at σ=0.8 (at σ=1.2, 13 completions are clipped to it), so the step count barely moves (526 to 530) while the batch generates 24% more tokens.
 
-The σ=0 row is also the clearest example of a gain that doesn't show up on CPU. Modeled, paged is 2.65× static. Measured on one core, it is slightly slower: its advantage is running 108 sequences per step instead of 32, and on a single CPU core that buys nothing.
+The σ=0 row is also the clearest example of a gain that doesn't show up on CPU. Modeled, paged is 2.65× static. Measured on one core, most of that disappears: 0.97× in one full run and 1.20× in the committed one. Its advantage is running 108 sequences per step instead of 32, and on a single CPU core that buys little.
 
 ### Groups arriving online
 
@@ -244,7 +245,7 @@ The cost model leaves out per-step scheduling and launch overhead, attention-ker
 pip install torch numpy matplotlib 'pytest>=7'
 python3 -m pytest -q
 scripts/train.sh            # optional, 12 min: byte-level model on your stdlib source
-scripts/bench.sh            # about 15 min on 4 cores: results/, figures/, README tables
+scripts/bench.sh            # about 25 min on 4 cores: results/, figures/, README tables
 python3 scripts/profile_step.py
 python3 scripts/sample.py   # needs the checkpoint
 ```
