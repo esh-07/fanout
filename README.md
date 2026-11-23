@@ -241,7 +241,7 @@ The cost model leaves out per-step scheduling and launch overhead, attention-ker
 ## Reproduce
 
 ```
-pip install torch numpy matplotlib pytest
+pip install torch numpy matplotlib 'pytest>=7'
 python3 -m pytest -q
 scripts/train.sh            # optional, 12 min: byte-level model on your stdlib source
 scripts/bench.sh            # about 15 min on 4 cores: results/, figures/, README tables

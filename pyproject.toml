@@ -8,7 +8,7 @@ license-files = ["LICENSE"]
 dependencies = ["torch>=2.2", "numpy"]
 
 [project.optional-dependencies]
-dev = ["pytest", "matplotlib"]
+dev = ["pytest>=7", "matplotlib"]
 
 [build-system]
 requires = ["setuptools>=77"]
@@ -19,3 +19,4 @@ packages = ["fanout"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
