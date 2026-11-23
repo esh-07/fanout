@@ -23,7 +23,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from fanout.costmodel import H100, LLAMA_8B, run_seconds  # noqa: E402
+from fanout.costmodel import H100, LLAMA_8B, alone_seconds, run_seconds  # noqa: E402
 from fanout.engine import Engine, EngineConfig  # noqa: E402
 from fanout.model import load_model  # noqa: E402
 from fanout.static import StaticBatchEngine  # noqa: E402
@@ -189,7 +189,10 @@ def exp_poisson(model, quick: bool) -> dict:
     base = grpo_workload(n, 8, seed=4)
     cap, _ = run(model, "paged+fork", base, 32768, clock="model")
     capacity = n / cap["est_gpu_seconds"]  # groups per modeled second, offline
-    out = {"capacity_groups_per_s": capacity}
+    # Lower bound for "group done": the group's longest completion with the GPU to itself.
+    alone = [alone_seconds(len(r.prompt), max(r.stop_lengths)) for r in base]
+    out = {"capacity_groups_per_s": capacity, "straggler_alone_p50": float(np.percentile(alone, 50)),
+           "straggler_alone_p90": float(np.percentile(alone, 90))}
     for load in (0.5, 0.9):
         out[load] = {}
         for mode in ("static", "contiguous", "paged", "paged+fork"):

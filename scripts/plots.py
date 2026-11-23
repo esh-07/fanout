@@ -196,7 +196,7 @@ def fig_dispersion() -> None:
 
 def fig_poisson() -> None:
     data = load("poisson")["runs"]
-    loads = [k for k in data if k != "capacity_groups_per_s"]
+    loads = [k for k in data if k[0].isdigit()]
     modes = ["static", "contiguous", "paged", "paged+fork"]
     fig, axes = plt.subplots(1, len(loads), figsize=(11, 3.4), constrained_layout=True, sharey=True)
     w = 0.38
@@ -210,6 +210,10 @@ def fig_poisson() -> None:
         ax.set_xticks(range(len(modes)), [LABEL[m].replace(", ", ",\n") for m in modes], fontsize=8)
         ax.grid(axis="x", visible=False)
         ax.set_title(f"Arrivals at {float(ld):.0%} of capacity  (solid p50, light p90)", loc="left")
+        if "straggler_alone_p50" in data:
+            ax.axhline(data["straggler_alone_p50"], color=INK2, linewidth=1, linestyle=(0, (4, 3)))
+            ax.text(len(modes) - 0.5, data["straggler_alone_p50"], "longest completion alone, p50", ha="right",
+                    va="bottom", fontsize=8, color=INK2)
     axes[0].set_ylabel("modeled seconds, arrival to group done")
     fig.savefig(FIG / "poisson.png", dpi=160)
     plt.close(fig)

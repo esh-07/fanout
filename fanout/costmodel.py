@@ -50,6 +50,14 @@ def step_seconds(work: tuple[int, int, int, int, int], m: ModelShape = LLAMA_8B,
     return max(flops / hw.flops, moved / hw.bandwidth)
 
 
+def alone_seconds(prompt_len: int, n_tokens: int, m: ModelShape = LLAMA_8B, hw: Hardware = H100) -> float:
+    """One sequence with the accelerator to itself: prefill, then n_tokens - 1
+    decode steps (the first token comes from the prefill)."""
+    P = prompt_len
+    t = step_seconds((0, 0, P, P * (P + 1) // 2, P), m, hw)
+    return t + sum(step_seconds((1, P + i + 1, 0, 0, 0), m, hw) for i in range(n_tokens - 1))
+
+
 def run_seconds(work: list[tuple[int, int, int, int, int]], m: ModelShape = LLAMA_8B, hw: Hardware = H100) -> float:
     return sum(step_seconds(w, m, hw) for w in work)
 

@@ -122,11 +122,14 @@ def gather_table(d: dict) -> str:
 def poisson_table(d: dict) -> str:
     runs = d["runs"]
     rows = []
-    for ld in [x for x in runs if x != "capacity_groups_per_s"]:
+    for ld in [x for x in runs if x[0].isdigit()]:
         for m in ("static", "contiguous", "paged", "paged+fork"):
             r = runs[ld][m]
             rows.append([f"{float(ld):.0%}", NAMES[m], f"{r['ttft_p50'] * 1000:.0f} ms",
                          f"{r['group_latency_p50']:.2f} s", f"{r['group_latency_p90']:.2f} s"])
+    if "straggler_alone_p50" in runs:
+        rows.append(["any", "longest completion of each group, run alone", "", f"{runs['straggler_alone_p50']:.2f} s",
+                     f"{runs['straggler_alone_p90']:.2f} s"])
     return table(["load", "engine", "first token p50", "group done p50", "group done p90"], rows)
 
 
