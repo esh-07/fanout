@@ -74,10 +74,15 @@ def test_paged_engines_match_reference(name, model64, cases):
 
 def test_static_batching_matches_reference(model64, cases):
     for reqs, refs in cases:
-        got = by_key(StaticBatchEngine(model64, max_rows=7, max_model_len=128).run_offline(reqs))
+        eng = StaticBatchEngine(model64, max_rows=7, max_model_len=128)
+        eng.logit_log = {}
+        got = by_key(eng.run_offline(reqs))
         for r in reqs:
+            toks, logs = refs[r.request_id]
             for i in range(r.n):
-                assert got[(r.request_id, i)] == refs[r.request_id][0][i]
+                assert got[(r.request_id, i)] == toks[i], f"static: request {r.request_id}.{i}"
+                mine = torch.stack(eng.logit_log[(r.request_id, i)])
+                torch.testing.assert_close(mine, torch.stack(logs[i]), atol=1e-10, rtol=0)
 
 
 @pytest.mark.parametrize("fork", [False, True])

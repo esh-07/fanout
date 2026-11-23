@@ -35,6 +35,7 @@ class StaticBatchEngine:
         self.stats = Stats()
         self.completions: list[Completion] = []
         self.clock = self._new_clock()
+        self.logit_log: dict[tuple[int, int], list[torch.Tensor]] | None = None  # (request, index) -> logits
 
     def _new_clock(self) -> WallClock | ModelClock:
         return ModelClock() if self._clock_kind == "model" else WallClock()
@@ -104,6 +105,10 @@ class StaticBatchEngine:
         active = list(range(B))
         cur = P
         while True:
+            if self.logit_log is not None:
+                for b in active:
+                    r, i = rows[b]
+                    self.logit_log.setdefault((r.request_id, i), []).append(logits[b].clone())
             toks = sample(logits[active], [temps[b] for b in active], [top_ps[b] for b in active], [gens[b] for b in active])
             now = self.now()
             still = []
