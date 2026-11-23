@@ -7,6 +7,7 @@ import cProfile
 import json
 import pstats
 import sys
+import time
 from pathlib import Path
 
 import torch
@@ -28,6 +29,23 @@ OPS = {
 }
 
 
+def matmul_scaling() -> dict[int, float]:
+    """GFLOP/s of one d_model -> 4*d_model projection at a few batch sizes. On a
+    single core this saturates early, which is why extra concurrency buys the
+    CPU engine much less than it buys a weight-bandwidth-bound GPU."""
+    w = torch.randn(256, 1024)
+    out = {}
+    for m in (1, 4, 16, 64, 256):
+        a = torch.randn(m, 256)
+        for _ in range(5):
+            a @ w
+        n, t = 200, time.perf_counter()
+        for _ in range(n):
+            a @ w
+        out[m] = 2 * m * 256 * 1024 * n / (time.perf_counter() - t) / 1e9
+    return out
+
+
 def main() -> None:
     torch.set_num_threads(1)
     model = load_model(str(CKPT) if CKPT.exists() else None)
@@ -47,10 +65,13 @@ def main() -> None:
     for label, name in OPS.items():
         share[label] = sum(v[2] for k, v in stats.stats.items() if k[2].endswith(name) or name in k[2]) / total
     share["everything else (Python, sampling, norms, ...)"] = 1 - sum(share.values())
-    out = {"steps": 200, "seconds": total, "mean_running": len(eng.scheduler.running), "share": share}
+    gflops = matmul_scaling()
+    out = {"steps": 200, "seconds": total, "running_at_end": len(eng.scheduler.running), "share": share,
+           "matmul_gflops_by_batch": gflops}
     Path("results/profile.json").write_text(json.dumps(out, indent=1))
     for k, v in share.items():
         print(f"{v:6.1%}  {k}")
+    print("matmul GFLOP/s by batch:", {m: round(g) for m, g in gflops.items()})
 
 
 if __name__ == "__main__":

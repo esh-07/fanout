@@ -52,6 +52,7 @@ def make_engine(model, mode: str, pool_tokens: int, clock: str = "wall"):
         "paged+apc": replace(cfg, prefix_cache=True),
         "paged+apc-eager": replace(cfg, prefix_cache=True, cache_on_allocate=True),
         "paged+fork": replace(cfg, fork=True),
+        "paged+fork+apc": replace(cfg, fork=True, prefix_cache=True, cache_on_allocate=True),
     }[mode]
     return Engine(model, cfg, clock=clock)
 
@@ -160,7 +161,7 @@ def exp_memory_sweep(model, quick: bool) -> dict:
     out = {}
     for pool in (8192, 16384, 32768, 65536):
         out[pool] = {}
-        for mode in ("contiguous", "paged", "paged+fork"):
+        for mode in ("contiguous", "paged", "paged+fork", "paged+fork+apc"):
             r, _ = run(model, mode, reqs, pool)
             log(f"pool={pool}", mode, r)
             out[pool][mode] = r

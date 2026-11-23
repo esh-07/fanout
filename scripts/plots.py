@@ -21,8 +21,9 @@ COLOR = {
     "static": "#eda100",
     "paged+apc": "#e87ba4",
     "paged+apc-eager": "#008300",
+    "paged+fork+apc": "#6250d6",
 }
-MARKER = {"paged+fork": "o", "paged": "s", "contiguous": "^", "static": "D", "paged+apc": "v"}
+MARKER = {"paged+fork": "o", "paged": "s", "contiguous": "^", "static": "D", "paged+apc": "v", "paged+fork+apc": "P"}
 LABEL = {
     "static": "static batching",
     "contiguous": "continuous, contiguous KV",
@@ -30,6 +31,7 @@ LABEL = {
     "paged+apc": "paged + prefix cache",
     "paged+apc-eager": "paged + prefix cache, eager",
     "paged+fork": "paged + group fork (CoW)",
+    "paged+fork+apc": "fork + prefix cache",
 }
 INK, INK2, GRID, SURFACE = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb"
 
@@ -155,7 +157,9 @@ def fig_memory_sweep() -> None:
     pools = sorted(runs, key=int)
     x = [int(p) / 1000 for p in pools]
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), constrained_layout=True)
-    for m in ("contiguous", "paged", "paged+fork"):
+    for m in ("contiguous", "paged", "paged+fork", "paged+fork+apc"):
+        if m not in runs[pools[0]]:
+            continue
         axes[0].plot(x, [runs[p][m]["est_gpu_tok_per_s"] for p in pools], marker=MARKER[m], color=COLOR[m], label=LABEL[m])
         axes[1].plot(x, [runs[p][m]["mean_running"] for p in pools], marker=MARKER[m], color=COLOR[m], label=LABEL[m])
     axes[0].set_title("Modeled throughput, 8B on H100", loc="left")

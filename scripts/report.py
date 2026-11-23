@@ -17,6 +17,7 @@ NAMES = {
     "paged+apc": "paged + prefix cache",
     "paged+apc-eager": "paged + prefix cache, eager publish",
     "paged+fork": "paged + group fork",
+    "paged+fork+apc": "fork + prefix cache",
 }
 
 
@@ -84,9 +85,10 @@ def memory_table(d: dict) -> str:
         r = runs[pool]
         rows.append([f"{int(pool) // 1024}k"] + [
             f"{r[m]['est_gpu_tok_per_s']:,.0f} ({r[m]['mean_running']:.0f}, {r[m]['preemptions']})"
-            for m in ("contiguous", "paged", "paged+fork")
+            for m in ("contiguous", "paged", "paged+fork", "paged+fork+apc")
+            if m in r
         ])
-    return table(["KV pool", "contiguous", "paged", "paged + fork"], rows)
+    return table(["KV pool", "contiguous", "paged", "paged + fork", "fork + prefix cache"], rows)
 
 
 def dispersion_table(d: dict) -> str:
