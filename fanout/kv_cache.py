@@ -20,8 +20,8 @@ class PagedKVCache:
         self.block_size = block_size
         self.num_blocks = num_blocks
         shape = (cfg.n_layer, num_blocks, block_size, cfg.n_head, cfg.head_dim)
-        # fill_ rather than torch.zeros: zeros can be lazily mapped, and then the
-        # first step to touch each page pays for it inside a timed run.
+        # Write every page now, at construction, so that no timed step pays for
+        # first-touch page faults (torch.empty maps nothing until written).
         self.k = torch.empty(shape, dtype=dtype).fill_(0)
         self.v = torch.empty(shape, dtype=dtype).fill_(0)
         ws = (num_blocks, block_size, cfg.n_head, cfg.head_dim)
@@ -40,8 +40,8 @@ class PagedKVCache:
     def gather(self, layer: int, block_ids: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Copy the given blocks into the workspace; returns views [n, bs, H, Dh].
 
-        The workspace is reused across layers and steps. Writing into a fresh
-        tensor every call is several times slower on CPU because of page faults.
+        The workspace is reused across layers and steps and was written at
+        construction, so a gather neither allocates nor faults in new pages.
         """
         n = block_ids.numel()
         if n > self._ws_k.shape[0]:
