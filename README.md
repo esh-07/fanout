@@ -207,9 +207,9 @@ The σ=0 row is also the clearest example of a gain that doesn't show up on CPU.
 
 ![poisson](figures/poisson.png)
 
-Static batching can't keep up at either rate. With the 4 GiB pool, its capacity on this workload is about a sixth of the fork engine's, so arrivals queue behind whole batches, and the median group waits seconds just for its first token. For the continuous engines, first-token latency is a few tens of milliseconds, and fork cuts it to 10 ms because one prefill serves all eight samples.
+Static batching can't keep up at either rate. With the 4 GiB pool, its capacity on this workload is about a seventh of the fork engine's, so arrivals queue behind whole batches, and the median group waits seconds just for its first token. For the continuous engines, median first-token latency is about 30 ms (142 ms for contiguous reservation at 90% load), and fork cuts it to 10 ms because one prefill serves all eight samples.
 
-The group-completion numbers are more sobering. If every group's longest completion ran entirely alone, with nothing else on the GPU, those stragglers alone would take 2.14 s at the median and 3.07 s at p90 (last row of the table). The fork engine's group latencies are 2.25 s and 3.26 s, within 6% of that. For group-normalized RL the serving engine has almost nothing left to give here. The rest is the length distribution.
+The group-completion numbers are more sobering. If every group's longest completion ran entirely alone, with nothing else on the GPU, those stragglers alone would take 2.14 s at the median and 3.07 s at p90 (last row of the table). At 50% load the fork engine's group latencies are 2.25 s and 3.26 s, 5% and 6% above that. At 90% load they are 2.33 s and 3.40 s, 9% and 11% above. For group-normalized RL the serving engine has almost nothing left to give here. The rest is the length distribution.
 
 One result went the other way. At 90% load, paged KV has a *worse* p90 group latency than contiguous reservation (4.12 s against 3.88 s), despite a much lower time to first token. Paging admits more sequences, so each step reads more KV and takes longer, and a straggler that is already running finishes later. Admitting more work trades the latency of what is running for the latency of what is waiting.
 
