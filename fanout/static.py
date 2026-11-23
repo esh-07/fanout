@@ -73,7 +73,9 @@ class StaticBatchEngine:
         ar = torch.arange(P)
         pos = (ar.unsqueeze(0) - pad.unsqueeze(1)).clamp(min=0)
         key_ok = ar.unsqueeze(0) >= pad.unsqueeze(1)  # [B, P]
-        # Pad queries attend to themselves only, so no row of the mask is empty.
+        # Pad queries attend to themselves, so no mask row is empty: depending on
+        # the PyTorch version an empty row comes back as NaN or zeros, and a NaN
+        # key poisons every query that reads the cache, masked or not.
         mask = torch.tril(torch.ones(P, P, dtype=torch.bool)) & (key_ok.unsqueeze(1) | torch.eye(P, dtype=torch.bool))
         mask = mask.unsqueeze(1)
 
