@@ -158,7 +158,9 @@ class Scheduler:
     # ------------------------------------------------------------- transitions
 
     def _release(self, seq: Sequence) -> None:
-        for b in seq.block_table:
+        # Tail first, so the prefix cache's LRU evicts a prefix's last blocks
+        # before its first ones; a hash chain is useless without its head.
+        for b in reversed(seq.block_table):
             self.alloc.decref(b)
         seq.block_table = []
 
