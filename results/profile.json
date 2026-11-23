@@ -1,0 +1,19 @@
+{
+ "steps": 200,
+ "seconds": 15.903014563000006,
+ "running_at_end": 53,
+ "share": {
+  "KV gather (index_select)": 0.43001839851864804,
+  "attention (SDPA)": 0.2896311867006871,
+  "dense layers (linear)": 0.12924285429392646,
+  "KV write (index_copy_)": 0.006688539118078651,
+  "everything else (Python, sampling, norms, ...)": 0.1444190213686598
+ },
+ "matmul_gflops_by_batch": {
+  "1": 19.98565559068212,
+  "4": 74.1732553945147,
+  "16": 111.07306841256512,
+  "64": 119.30086341822722,
+  "256": 128.97604666608015
+ }
+}
