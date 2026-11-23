@@ -146,8 +146,8 @@ def main() -> None:
         text = readme.read_text()
         for name, t in blocks.items():
             text = re.sub(
-                rf"(<!-- BEGIN:{name} -->\n).*?(\n<!-- END:{name} -->)",
-                lambda mt: mt.group(1) + t + mt.group(2),
+                rf"<!-- BEGIN:{name} -->.*?<!-- END:{name} -->",
+                lambda _: f"<!-- BEGIN:{name} -->\n{t}\n<!-- END:{name} -->",
                 text,
                 flags=re.S,
             )

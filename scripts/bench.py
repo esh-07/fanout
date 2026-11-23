@@ -13,6 +13,7 @@ import argparse
 import json
 import platform
 import statistics
+import subprocess
 import sys
 import time
 from dataclasses import asdict, replace
@@ -207,7 +208,7 @@ def exp_gather(model, quick: bool) -> dict:
     """Decode attention with and without length buckets."""
     reqs = grpo_workload(8 if quick else 32, 8, seed=0)
     out = {}
-    for slack in (None, 2.0, 1.3, 1.1):
+    for slack in (None, 1.3, 1.1):
         engine = Engine(model, replace(BASE, bucket_slack=slack))
         comps = engine.run_offline([replace(r) for r in reqs])
         r = summarize(engine, comps, reqs)
@@ -226,20 +227,41 @@ EXPERIMENTS = {
 }
 
 
+# Experiments whose CPU timings are reported as such run alone; the sweeps are
+# reported almost entirely in deterministic counts and modeled time, so with
+# --jobs they run as parallel single-threaded processes afterwards.
+TIMED = ("main", "gather")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("which", choices=list(EXPERIMENTS) + ["all"])
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--jobs", type=int, default=1, help="parallel processes for the untimed sweeps")
     args = ap.parse_args()
     torch.set_num_threads(1)
     model = load_model(str(CKPT) if CKPT.exists() else None)
     names = list(EXPERIMENTS) if args.which == "all" else [args.which]
+    if args.which == "all" and args.jobs > 1:
+        rest = [n for n in names if n not in TIMED]
+        names = [n for n in names if n in TIMED]
+    else:
+        rest = []
     for name in names:
         t = time.perf_counter()
         payload = EXPERIMENTS[name](model, args.quick)
         payload["env"] = env_info(model)
         payload["seconds"] = time.perf_counter() - t
         save(name + ("_quick" if args.quick else ""), payload)
+    if rest:
+        procs = []
+        for name in rest:
+            cmd = [sys.executable, __file__, name] + (["--quick"] if args.quick else [])
+            procs.append(subprocess.Popen(cmd))
+            while sum(p.poll() is None for p in procs) >= args.jobs:
+                time.sleep(1)
+        if any(p.wait() for p in procs):
+            sys.exit("a sweep failed")
 
 
 if __name__ == "__main__":

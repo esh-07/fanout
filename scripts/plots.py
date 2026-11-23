@@ -51,6 +51,7 @@ plt.rcParams.update(
         "xtick.labelsize": 9,
         "ytick.labelsize": 9,
         "axes.grid": True,
+        "axes.axisbelow": True,
         "grid.color": GRID,
         "grid.linewidth": 0.8,
         "axes.spines.top": False,
