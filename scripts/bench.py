@@ -4,7 +4,8 @@
     python scripts/bench.py all            # ~30 min, everything on one core
     python scripts/bench.py main --quick   # smoke run
 
-Each experiment writes results/<name>.json. Measured throughput is wall-clock
+Each experiment writes results/<name>.json (results/<name>_quick.json with
+--quick, which is gitignored). Measured throughput is wall-clock
 on one CPU thread; every other metric is a deterministic count or comes from
 the cost model.
 """
