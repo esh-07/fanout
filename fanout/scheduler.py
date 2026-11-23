@@ -125,9 +125,13 @@ class Scheduler:
     def _admit(self, out: SchedulerOutput, prefill_budget: int) -> None:
         bs = self.cfg.block_size
         seats = sum(s.seats for s in self.running)
+        # Every seat can become a decode in the same step (a group parent forks
+        # into all of its children at once), so seats beyond the token budget
+        # would let decodes alone overrun it.
+        seat_cap = min(self.cfg.max_num_seqs, self.cfg.max_batched_tokens)
         while self.waiting and prefill_budget > 0:
             seq = self.waiting[0]
-            if seats + seq.seats > self.cfg.max_num_seqs:
+            if seats + seq.seats > seat_cap:
                 break
             hits = self._prefix_lookup(seq) if self.cfg.prefix_cache else []
             nc = len(hits) * bs

@@ -39,6 +39,21 @@ def test_budget_and_seat_limits_hold_every_step(model64):
         assert seats <= cfg.max_num_seqs
 
 
+def test_forked_groups_stay_within_a_small_token_budget(model64):
+    """Two groups fork in the same step; their children's decodes alone would
+    be twice the budget if both were admitted."""
+    params = SamplingParams(temperature=1.0, max_tokens=6, ignore_eos=True)
+    reqs = [Request(r, [7 + r, 9], params, seeds=[10 * r + i for i in range(4)]) for r in range(2)]
+    cfg = EngineConfig(num_blocks=64, block_size=4, max_batched_tokens=4, max_num_seqs=8, fork=True)
+    eng = _Spy(model64, cfg)
+    got = by_key(eng.run_offline(reqs))
+    assert got == by_key(Engine(model64, replace(cfg, fork=False)).run_offline(reqs))
+    assert all(tokens <= cfg.max_batched_tokens for tokens, _ in eng.steps_seen)
+    # a group with more completions than the budget can ever decode at once is never admitted
+    with pytest.raises(RuntimeError):
+        Engine(model64, cfg).run_offline([Request(0, [7, 9], params, seeds=list(range(8)))])
+
+
 def test_long_prompt_is_chunked(model64):
     params = SamplingParams(temperature=0.0, max_tokens=4, ignore_eos=True)
     req = Request(0, list(range(100)), params, seeds=[0])
