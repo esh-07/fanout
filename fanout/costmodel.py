@@ -1,0 +1,53 @@
+"""Replay an engine's per-step work through a roofline cost model.
+
+CPU wall-clock in this repo is dominated by things a GPU engine does not pay
+(see README), so every run also gets an estimate of what the same sequence of
+steps would cost for a realistic model on a realistic accelerator. This is a
+model, not a measurement: each step costs max(FLOPs / achievable FLOP/s,
+bytes moved / achievable bandwidth). It ignores kernel launch and scheduler
+overhead, communication, and attention-kernel inefficiency at short contexts.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class ModelShape:
+    name: str
+    params: float
+    n_layer: int
+    n_head: int
+    n_kv_head: int
+    head_dim: int
+    bytes_per_value: int = 2  # bf16 weights and KV
+
+    @property
+    def kv_bytes_per_token(self) -> int:
+        return 2 * self.n_layer * self.n_kv_head * self.head_dim * self.bytes_per_value
+
+
+@dataclass(frozen=True)
+class Hardware:
+    name: str
+    flops: float  # achievable, not peak
+    bandwidth: float  # achievable bytes/s
+
+
+LLAMA_8B = ModelShape("8B dense, GQA 32q/8kv heads", 8.0e9, 32, 32, 8, 128)
+# H100 SXM: 989 TFLOP/s dense bf16 and 3.35 TB/s HBM3 peak; assume 60% / 80% achieved.
+H100 = Hardware("H100 SXM (60% of peak FLOP/s, 80% of peak HBM)", 0.6 * 989e12, 0.8 * 3.35e12)
+
+
+def step_seconds(work: tuple[int, int, int, int, int], m: ModelShape = LLAMA_8B, hw: Hardware = H100) -> float:
+    n_decode, decode_ctx, n_prefill, prefill_pairs, prefill_keys = work
+    tokens = n_decode + n_prefill
+    attn_flops = 4 * m.n_layer * m.n_head * m.head_dim * (decode_ctx + prefill_pairs)
+    flops = 2 * m.params * tokens + attn_flops
+    moved = m.params * m.bytes_per_value + m.kv_bytes_per_token * (decode_ctx + prefill_keys + tokens)
+    return max(flops / hw.flops, moved / hw.bandwidth)
+
+
+def run_seconds(work: list[tuple[int, int, int, int, int]], m: ModelShape = LLAMA_8B, hw: Hardware = H100) -> float:
+    return sum(step_seconds(w, m, hw) for w in work)

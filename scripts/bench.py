@@ -23,6 +23,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from fanout.costmodel import H100, LLAMA_8B, run_seconds  # noqa: E402
 from fanout.engine import Engine, EngineConfig  # noqa: E402
 from fanout.model import load_model  # noqa: E402
 from fanout.static import StaticBatchEngine  # noqa: E402
@@ -71,6 +72,9 @@ def summarize(engine, completions, requests) -> dict:
     d["ttft_p50"] = float(np.percentile(ttft, 50))
     d["ttft_p90"] = float(np.percentile(ttft, 90))
     d["groups_per_s"] = len(requests) / st.wall_seconds
+    est = run_seconds(st.work)
+    d["est_gpu_seconds"] = est
+    d["est_gpu_tok_per_s"] = gen / est
     return d
 
 
@@ -81,6 +85,7 @@ def run(model, mode: str, requests, pool_tokens: int, online: bool = False, keep
     out = summarize(engine, comps, reqs)
     if keep_trace:
         out["trace"] = engine.stats.trace
+        out["work"] = engine.stats.work
     tokens = {f"{c.request_id}.{c.index}": c.tokens for c in comps}
     return out, tokens
 
@@ -97,6 +102,7 @@ def env_info(model) -> dict:
         "threads": torch.get_num_threads(),
         "checkpoint": CKPT.name if CKPT.exists() else None,
         "params": sum(p.numel() for p in model.parameters()),
+        "cost_model": {"model": LLAMA_8B.name, "hardware": H100.name, "kv_bytes_per_token": LLAMA_8B.kv_bytes_per_token},
     }
 
 
@@ -110,7 +116,8 @@ def log(name: str, mode: str, r: dict) -> None:
     print(
         f"[{name}] {mode:15s} {r['generated_tok_per_s']:8.0f} tok/s  steps={r['steps']:5d}  "
         f"prompt={r['prompt_tokens_computed']:6d}  peakKV={r['peak_kv_tokens']:6d}  "
-        f"running={r['mean_running']:6.1f}  preempt={r['preemptions']}  wall={r['wall_seconds']:.1f}s",
+        f"running={r['mean_running']:6.1f}  preempt={r['preemptions']}  wall={r['wall_seconds']:.1f}s  "
+        f"est_gpu={r['est_gpu_tok_per_s']:7.0f} tok/s",
         flush=True,
     )
 
