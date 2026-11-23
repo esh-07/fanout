@@ -71,7 +71,7 @@ An inference engine that is fast and slightly wrong is useless for RL: if a roll
 - In float32, the logits at every position of the engine's own output are compared with a full forward pass over that output (teacher forcing), to 2e-5. Exact token equality is not demanded in float32: a different batch shape changes reduction order, and that can legitimately flip a sample that sits on a CDF boundary.
 - A completion's tokens are the same whether it runs alone or among random other requests, with and without fork.
 - An allocator property test runs 5,000 random allocate/incref/decref/register operations against a shadow model. After every engine run, every ref count is back to zero and the free, evictable and in-use sets partition the pool.
-- With `check_writes=True` the engine asserts, on every step, that no slot of a block another sequence can see is ever overwritten. Turning copy-on-write off makes the suite fail on the first forked request.
+- With `check_writes=True` the engine asserts, on every step, that no slot of a block another sequence can see is ever overwritten. Turning copy-on-write off trips this check on the first forked request.
 
 ```
 python3 -m pytest -q        # 36 tests, about 7 s

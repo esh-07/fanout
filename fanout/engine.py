@@ -221,7 +221,9 @@ class Engine:
     def _check_writes(self, scheduled) -> None:
         """A block other sequences can read may gain new slots (an eagerly
         published prefix block being filled) but must never have a slot it
-        already holds overwritten. Copy-on-write exists to guarantee this."""
+        already holds overwritten. Copy-on-write exists to guarantee this.
+        Each write marks its slot filled before the next one is checked, so two
+        sharers writing the same slot in one step trip the assert too."""
         bs = self.cfg.block_size
         a = self.alloc
         for s in scheduled:
@@ -230,11 +232,7 @@ class Engine:
                 b, off = seq.block_table[p // bs], p % bs
                 if a.ref_count[b] > 1:
                     assert off >= a.filled[b], f"overwrote slot {off} of shared block {b}"
-        for s in scheduled:
-            seq = s.seq
-            for p in range(seq.num_computed, seq.num_computed + s.num_tokens):
-                b = seq.block_table[p // bs]
-                a.filled[b] = max(a.filled[b], p % bs + 1)
+                a.filled[b] = max(a.filled[b], off + 1)
 
     # ------------------------------------------------------------------ loops
 

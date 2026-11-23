@@ -6,6 +6,7 @@ import torch
 
 from fanout.engine import Engine, EngineConfig
 from fanout.runner import length_buckets
+from fanout.scheduler import Scheduler, cdiv
 from fanout.sequence import Request, SamplingParams
 from tests.conftest import by_key, make_requests
 
@@ -126,3 +127,21 @@ def test_eager_publish_lets_siblings_share_within_a_step(model64):
     assert by_key(late.run_offline([req])) == by_key(eager.run_offline([req]))
     assert late.stats.prefix_hit_tokens == 0
     assert eager.stats.prefix_hit_tokens == 3 * 36  # 9 full blocks (the 40th token is always recomputed)
+
+
+def test_write_checker_catches_missing_copy_on_write(model64, monkeypatch):
+    """With copy-on-write switched off, forked siblings all append into the
+    shared partial block in the same step; check_writes must say so itself."""
+
+    def append_without_cow(self, seq, n, out):
+        new = max(0, cdiv(seq.num_computed + n, self.cfg.block_size) - len(seq.block_table))
+        if self.alloc.num_free < new:
+            return False
+        seq.block_table.extend(self.alloc.allocate() for _ in range(new))
+        return True
+
+    monkeypatch.setattr(Scheduler, "_try_append", append_without_cow)
+    params = SamplingParams(temperature=1.0, max_tokens=8, ignore_eos=True)
+    cfg = EngineConfig(num_blocks=32, block_size=4, max_batched_tokens=16, max_num_seqs=4, fork=True, check_writes=True)
+    with pytest.raises(AssertionError, match="overwrote slot"):
+        Engine(model64, cfg).run_offline([Request(0, [1, 2, 3, 4, 5], params, seeds=[1, 2, 3])])
