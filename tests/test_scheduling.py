@@ -86,7 +86,7 @@ def test_reserve_never_preempts_and_holds_more(model64):
     assert max(n for _, n, _ in reserved.stats.trace) < max(n for _, n, _ in paged.stats.trace)
 
 
-def test_prefix_cache_reuses_shared_prompt_and_recompute(model64):
+def test_prefix_cache_reuses_shared_prompt(model64):
     params = SamplingParams(temperature=0.5, max_tokens=10, ignore_eos=True)
     shared = list(range(50, 90))
     reqs = [Request(i, shared + [i], params, seeds=[i]) for i in range(4)]
@@ -94,6 +94,18 @@ def test_prefix_cache_reuses_shared_prompt_and_recompute(model64):
     eng.run_offline(reqs)
     # requests run one at a time, so requests 1..3 find all 10 full prompt blocks cached
     assert eng.stats.prefix_hit_tokens == 3 * 40
+
+
+def test_prefix_cache_cuts_recompute_after_preemption(model64):
+    params = SamplingParams(temperature=1.0, max_tokens=24, ignore_eos=True)
+    reqs = [Request(i, list(range(10 + 20 * i, 30 + 20 * i)), params, seeds=[i]) for i in range(3)]
+    base = EngineConfig(num_blocks=24, block_size=4, max_batched_tokens=64, max_num_seqs=3)
+    plain, cached = Engine(model64, base), Engine(model64, replace(base, prefix_cache=True))
+    assert by_key(plain.run_offline(reqs)) == by_key(cached.run_offline(reqs))
+    assert plain.stats.preemptions > 0 and cached.stats.preemptions > 0
+    # distinct prompts, one sample each, so every hit is a resumed sequence finding its own blocks
+    assert cached.stats.prefix_hit_tokens > 0
+    assert cached.stats.recomputed_tokens < plain.stats.recomputed_tokens
 
 
 def test_request_longer_than_max_model_len_is_rejected(model64):
