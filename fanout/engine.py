@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 import torch
 
 from fanout.block_manager import BlockAllocator
+from fanout.costmodel import ModelClock, WallClock
 from fanout.kv_cache import PagedKVCache
 from fanout.model import EOS, GPT
 from fanout.runner import PagedRunner
@@ -38,6 +39,7 @@ class Stats:
     padded_token_slots: int = 0  # filled in by engines that pad (static batching)
     preemptions: int = 0
     cow_copies: int = 0
+    gathered_blocks: int = 0
     prefix_hit_tokens: int = 0
     peak_kv_tokens: int = 0  # KV slots held (allocated or reserved) at peak
     live_at_peak: int = 0  # of those, slots holding a real token
@@ -83,9 +85,10 @@ class EngineConfig:
 
 
 class Engine:
-    def __init__(self, model: GPT, cfg: EngineConfig = EngineConfig()):
+    def __init__(self, model: GPT, cfg: EngineConfig = EngineConfig(), clock: str = "wall"):
         self.model = model
         self.cfg = cfg
+        self._clock_kind = clock
         dtype = next(model.parameters()).dtype
         self.alloc = BlockAllocator(cfg.num_blocks)
         self.cache = PagedKVCache(model.cfg, cfg.num_blocks, cfg.block_size, dtype)
@@ -104,12 +107,15 @@ class Engine:
         self.runner = PagedRunner(model, self.cache, cfg.bucket_slack)
         self.stats = Stats()
         self._ids = itertools.count()
-        self._t0 = time.perf_counter()
+        self.clock = self._new_clock()
         self.completions: list[Completion] = []
         self.logit_log: dict[tuple[int, int], list[torch.Tensor]] | None = None  # (request, index) -> logits
 
+    def _new_clock(self) -> WallClock | ModelClock:
+        return ModelClock() if self._clock_kind == "model" else WallClock()
+
     def now(self) -> float:
-        return time.perf_counter() - self._t0
+        return self.clock.now()
 
     def add_request(self, req: Request) -> None:
         if req.n > 1 and self.cfg.fork:
@@ -140,7 +146,9 @@ class Engine:
         logits, rows = self.runner.execute(sched.scheduled)
 
         st.steps += 1
-        st.work.append(step_work((s.num_tokens, s.seq.num_computed) for s in sched.scheduled))
+        work = step_work((s.num_tokens, s.seq.num_computed) for s in sched.scheduled)
+        st.work.append(work)
+        self.clock.step(work)
         for s in sched.scheduled:
             seq, n, p0 = s.seq, s.num_tokens, s.seq.num_computed
             st.tokens_computed += n
@@ -231,18 +239,21 @@ class Engine:
     # ------------------------------------------------------------------ loops
 
     def run_offline(self, requests: list[Request]) -> list[Completion]:
-        self._t0 = time.perf_counter()
+        self.clock = self._new_clock()
+        t0 = time.perf_counter()
         for r in requests:
             self.add_request(r)
         while self.has_work():
             self.step()
-        self.stats.wall_seconds = self.now()
+        self.stats.wall_seconds = time.perf_counter() - t0
+        self.stats.gathered_blocks = self.runner.gathered_blocks
         return self.completions
 
     def run_online(self, requests: list[Request]) -> list[Completion]:
-        """Requests become visible at `request.arrival` seconds of wall time."""
+        """Requests become visible at `request.arrival` seconds on the engine's clock."""
         pending = sorted(requests, key=lambda r: r.arrival)
-        self._t0 = time.perf_counter()
+        self.clock = self._new_clock()
+        t0 = time.perf_counter()
         i = 0
         while i < len(pending) or self.has_work():
             now = self.now()
@@ -252,6 +263,7 @@ class Engine:
             if self.has_work():
                 self.step()
             elif i < len(pending):
-                time.sleep(max(0.0, pending[i].arrival - self.now()))
-        self.stats.wall_seconds = self.now()
+                self.clock.wait_until(pending[i].arrival)
+        self.stats.wall_seconds = time.perf_counter() - t0
+        self.stats.gathered_blocks = self.runner.gathered_blocks
         return self.completions

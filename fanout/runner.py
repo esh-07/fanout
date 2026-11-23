@@ -53,6 +53,7 @@ class PagedRunner:
         self.model = model
         self.cache = cache
         self.bucket_slack = bucket_slack
+        self.gathered_blocks = 0  # per layer; a deterministic proxy for gather bandwidth
 
     @torch.no_grad()
     def execute(self, scheduled: list[Scheduled]) -> tuple[torch.Tensor, list[Sequence]]:
@@ -82,6 +83,7 @@ class PagedRunner:
                 [decode[j].block_table[: nblocks[j]] + [0] * (width - nblocks[j]) for j in range(lo, hi)]
             )
             buckets.append(_DecodeBucket(lo, hi, tables, torch.tensor(pos[lo:hi]) + 1))
+            self.gathered_blocks += tables.numel()
 
         segs = []
         # A one-token chunk is not always a decode: a prefill can be cut down to
@@ -96,6 +98,8 @@ class PagedRunner:
             bt = seq.block_table
             slot.extend(bt[p // bs] * bs + p % bs for p in range(p0, p0 + n))
             segs.append(_PrefillSeg(lo, lo + n, p0, torch.tensor(bt[: -(-(p0 + n) // bs)])))
+            if p0:
+                self.gathered_blocks += segs[-1].blocks.numel()
             if p0 + n == seq.num_tokens:
                 logit_rows.append(lo + n - 1)
                 sampled.append(seq)

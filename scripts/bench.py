@@ -37,22 +37,23 @@ MAX_PROMPT, MAX_TOKENS = 256, 512
 BASE = EngineConfig(
     num_blocks=2048, block_size=BLOCK, max_num_seqs=256, max_batched_tokens=1024, max_model_len=MAX_PROMPT + MAX_TOKENS
 )
-MODES = ["static", "contiguous", "paged", "paged+apc", "paged+fork"]
+MODES = ["static", "contiguous", "paged", "paged+apc", "paged+apc-eager", "paged+fork"]
 
 
-def make_engine(model, mode: str, pool_tokens: int):
+def make_engine(model, mode: str, pool_tokens: int, clock: str = "wall"):
     if mode == "static":
         # Same memory as the others: each row holds longest prompt + max_tokens.
-        return StaticBatchEngine(model, max_rows=pool_tokens // (MAX_PROMPT + MAX_TOKENS), max_model_len=MAX_PROMPT + MAX_TOKENS)
+        rows = pool_tokens // (MAX_PROMPT + MAX_TOKENS)
+        return StaticBatchEngine(model, max_rows=rows, max_model_len=MAX_PROMPT + MAX_TOKENS, clock=clock)
     cfg = replace(BASE, num_blocks=pool_tokens // BLOCK)
     cfg = {
         "contiguous": replace(cfg, reserve_full=True),
         "paged": cfg,
         "paged+apc": replace(cfg, prefix_cache=True),
+        "paged+apc-eager": replace(cfg, prefix_cache=True, cache_on_allocate=True),
         "paged+fork": replace(cfg, fork=True),
-        "paged+fork+apc": replace(cfg, fork=True, prefix_cache=True),
     }[mode]
-    return Engine(model, cfg)
+    return Engine(model, cfg, clock=clock)
 
 
 def summarize(engine, completions, requests) -> dict:
@@ -72,14 +73,15 @@ def summarize(engine, completions, requests) -> dict:
     d["ttft_p50"] = float(np.percentile(ttft, 50))
     d["ttft_p90"] = float(np.percentile(ttft, 90))
     d["groups_per_s"] = len(requests) / st.wall_seconds
+    d["clock_seconds"] = engine.clock.now()
     est = run_seconds(st.work)
     d["est_gpu_seconds"] = est
     d["est_gpu_tok_per_s"] = gen / est
     return d
 
 
-def run(model, mode: str, requests, pool_tokens: int, online: bool = False, keep_trace: bool = False):
-    engine = make_engine(model, mode, pool_tokens)
+def run(model, mode: str, requests, pool_tokens: int, online: bool = False, keep_trace: bool = False, clock: str = "wall"):
+    engine = make_engine(model, mode, pool_tokens, clock)
     reqs = [replace(r) for r in requests]  # engines must not share mutable request state
     comps = engine.run_online(reqs) if online else engine.run_offline(reqs)
     out = summarize(engine, comps, reqs)
@@ -129,13 +131,14 @@ def exp_main(model, quick: bool) -> dict:
     n = 8 if quick else 32
     reqs = grpo_workload(n, 8, seed=0)
     out, toks = {}, {}
-    for mode in MODES + ["paged+fork+apc"]:
+    for mode in MODES:
         r, toks[mode] = run(model, mode, reqs, 32768, keep_trace=True)
         log("main", mode, r)
         out[mode] = r
     for mode in out:
         out[mode]["outputs_identical_to_paged"] = agreement(toks[mode], toks["paged"])
-    return {"workload": {"prompts": n, "group": 8, "pool_tokens": 32768}, "runs": out}
+    longest = max(x for r in reqs for x in r.stop_lengths)
+    return {"workload": {"prompts": n, "group": 8, "pool_tokens": 32768, "longest_completion": longest}, "runs": out}
 
 
 def exp_group_sweep(model, quick: bool) -> dict:
@@ -155,7 +158,7 @@ def exp_memory_sweep(model, quick: bool) -> dict:
     n = 8 if quick else 32
     reqs = grpo_workload(n, 8, seed=2)
     out = {}
-    for pool in (8192, 16384, 32768, 65536, 131072):
+    for pool in (8192, 16384, 32768, 65536):
         out[pool] = {}
         for mode in ("contiguous", "paged", "paged+fork"):
             r, _ = run(model, mode, reqs, pool)
@@ -165,7 +168,7 @@ def exp_memory_sweep(model, quick: bool) -> dict:
 
 
 def exp_dispersion(model, quick: bool) -> dict:
-    n = 6 if quick else 24
+    n = 6 if quick else 16
     out = {}
     for sigma in (0.0, 0.4, 0.8, 1.2):
         reqs = grpo_workload(n, 8, seed=3, sigma=sigma)
@@ -178,25 +181,40 @@ def exp_dispersion(model, quick: bool) -> dict:
 
 
 def exp_poisson(model, quick: bool) -> dict:
-    n = 12 if quick else 48
-    # Calibrate the arrival rate to this machine: capacity of the best engine on
-    # the same workload, offline.
+    """Groups arrive as a Poisson process. Time is the cost model's virtual
+    clock, so latencies are what the 8B/H100 model predicts for exactly the
+    steps each engine chose to run, and do not depend on this machine."""
+    n = 8 if quick else 32
     base = grpo_workload(n, 8, seed=4)
-    cap, _ = run(model, "paged+fork", base, 32768)
-    capacity = cap["groups_per_s"]
+    cap, _ = run(model, "paged+fork", base, 32768, clock="model")
+    capacity = n / cap["est_gpu_seconds"]  # groups per modeled second, offline
     out = {"capacity_groups_per_s": capacity}
     for load in (0.5, 0.9):
         out[load] = {}
         for mode in ("static", "contiguous", "paged", "paged+fork"):
             reqs = with_poisson_arrivals(grpo_workload(n, 8, seed=4), rate=load * capacity, seed=4)
-            r, _ = run(model, mode, reqs, 32768, online=True)
+            r, _ = run(model, mode, reqs, 32768, online=True, clock="model")
             log(f"load={load}", mode, r)
             out[load][mode] = r
     return {"workload": {"prompts": n, "group": 8, "pool_tokens": 32768}, "runs": out}
 
 
+def exp_gather(model, quick: bool) -> dict:
+    """Decode attention with and without length buckets."""
+    reqs = grpo_workload(8 if quick else 32, 8, seed=0)
+    out = {}
+    for slack in (None, 2.0, 1.3, 1.1):
+        engine = Engine(model, replace(BASE, bucket_slack=slack))
+        comps = engine.run_offline([replace(r) for r in reqs])
+        r = summarize(engine, comps, reqs)
+        print(f"[gather] slack={slack}: {r['gathered_blocks']} blocks gathered, {r['generated_tok_per_s']:.0f} tok/s", flush=True)
+        out[str(slack)] = r
+    return {"workload": {"prompts": len(reqs), "group": 8, "pool_tokens": 32768}, "runs": out}
+
+
 EXPERIMENTS = {
     "main": exp_main,
+    "gather": exp_gather,
     "group_sweep": exp_group_sweep,
     "memory_sweep": exp_memory_sweep,
     "dispersion": exp_dispersion,

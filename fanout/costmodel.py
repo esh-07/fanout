@@ -10,6 +10,7 @@ overhead, communication, and attention-kernel inefficiency at short contexts.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 
 
@@ -51,3 +52,38 @@ def step_seconds(work: tuple[int, int, int, int, int], m: ModelShape = LLAMA_8B,
 
 def run_seconds(work: list[tuple[int, int, int, int, int]], m: ModelShape = LLAMA_8B, hw: Hardware = H100) -> float:
     return sum(step_seconds(w, m, hw) for w in work)
+
+
+class WallClock:
+    def __init__(self) -> None:
+        self._t0 = time.perf_counter()
+
+    def now(self) -> float:
+        return time.perf_counter() - self._t0
+
+    def step(self, work: tuple[int, int, int, int, int]) -> None:
+        pass
+
+    def wait_until(self, t: float) -> None:
+        time.sleep(max(0.0, t - self.now()))
+
+
+class ModelClock:
+    """Virtual time in which each engine step takes as long as the cost model
+    says it would. The engine still executes every step for real; only the
+    timestamps (arrivals, first tokens, finishes) live on this clock. Online
+    experiments use it so latencies are deterministic and GPU-shaped instead of
+    reflecting a busy CPU."""
+
+    def __init__(self, m: ModelShape = LLAMA_8B, hw: Hardware = H100) -> None:
+        self.t = 0.0
+        self.m, self.hw = m, hw
+
+    def now(self) -> float:
+        return self.t
+
+    def step(self, work: tuple[int, int, int, int, int]) -> None:
+        self.t += step_seconds(work, self.m, self.hw)
+
+    def wait_until(self, t: float) -> None:
+        self.t = max(self.t, t)

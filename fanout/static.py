@@ -14,6 +14,7 @@ import time
 import torch
 import torch.nn.functional as F
 
+from fanout.costmodel import ModelClock, WallClock
 from fanout.engine import Completion, Stats, step_work
 from fanout.model import EOS, GPT
 from fanout.sampler import sample
@@ -21,8 +22,9 @@ from fanout.sequence import Request
 
 
 class StaticBatchEngine:
-    def __init__(self, model: GPT, max_rows: int, max_model_len: int = 1024):
+    def __init__(self, model: GPT, max_rows: int, max_model_len: int = 1024, clock: str = "wall"):
         self.model = model
+        self._clock_kind = clock
         self.max_rows = max_rows
         self.max_model_len = max_model_len
         cfg = model.cfg
@@ -32,10 +34,13 @@ class StaticBatchEngine:
         self.v = torch.empty(shape, dtype=dtype).fill_(0)
         self.stats = Stats()
         self.completions: list[Completion] = []
-        self._t0 = time.perf_counter()
+        self.clock = self._new_clock()
+
+    def _new_clock(self) -> WallClock | ModelClock:
+        return ModelClock() if self._clock_kind == "model" else WallClock()
 
     def now(self) -> float:
-        return time.perf_counter() - self._t0
+        return self.clock.now()
 
     def _take_batch(self, queue: list[Request]) -> list[Request]:
         """Whole requests, in order, while their rows fit."""
@@ -86,6 +91,7 @@ class StaticBatchEngine:
 
         st.steps += 1
         st.work.append(step_work([(P, 0)] * B))
+        self.clock.step(st.work[-1])
         st.tokens_computed += B * P
         st.prompt_tokens_computed += sum(len(r.prompt) for r, _ in rows)
         st.padded_token_slots += int(pad.sum())
@@ -133,30 +139,33 @@ class StaticBatchEngine:
             logits = m.lm_head(x[:, 0])
             st.steps += 1
             st.work.append(step_work([(1, cur)] * B))
+            self.clock.step(st.work[-1])
             st.tokens_computed += B
             st.padded_token_slots += B - len(active)
             cur += 1
             st.trace.append((self.now(), len(active), held))
 
     def run_offline(self, requests: list[Request]) -> list[Completion]:
-        self._t0 = time.perf_counter()
+        self.clock = self._new_clock()
+        t0 = time.perf_counter()
         queue = list(requests)
         while queue:
             self._run_batch(self._take_batch(queue))
-        self.stats.wall_seconds = self.now()
+        self.stats.wall_seconds = time.perf_counter() - t0
         return self.completions
 
     def run_online(self, requests: list[Request]) -> list[Completion]:
         pending = sorted(requests, key=lambda r: r.arrival)
-        self._t0 = time.perf_counter()
+        self.clock = self._new_clock()
+        t0 = time.perf_counter()
         while pending:
             arrived = [r for r in pending if r.arrival <= self.now()]
             if not arrived:
-                time.sleep(max(0.0, pending[0].arrival - self.now()))
+                self.clock.wait_until(pending[0].arrival)
                 continue
             batch = self._take_batch(arrived)
             for r in batch:
                 pending.remove(r)
             self._run_batch(batch)
-        self.stats.wall_seconds = self.now()
+        self.stats.wall_seconds = time.perf_counter() - t0
         return self.completions
