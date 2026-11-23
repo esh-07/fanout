@@ -74,7 +74,7 @@ An inference engine that is fast and slightly wrong is useless for RL: if a roll
 - With `check_writes=True` the engine asserts, on every step, that no slot of a block another sequence can see is ever overwritten. Turning copy-on-write off trips this check on the first forked request.
 
 ```
-python3 -m pytest -q        # 36 tests, about 7 s
+python3 -m pytest -q        # 40 tests, about 7 s
 ```
 
 ## Results
