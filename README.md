@@ -271,3 +271,7 @@ fanout/
 scripts/            bench, plots, report, train, sample, profile
 tests/              equivalence, scheduling, allocator, sampler
 ```
+
+## License
+
+MIT, see `LICENSE`.

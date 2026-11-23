@@ -3,13 +3,15 @@ name = "fanout"
 version = "0.1.0"
 description = "A small paged-KV inference engine for group (GRPO-style) rollouts"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = ["torch>=2.2", "numpy"]
 
 [project.optional-dependencies]
 dev = ["pytest", "matplotlib"]
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
