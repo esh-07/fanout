@@ -114,3 +114,15 @@ def test_length_buckets():
     for lo, hi in spans:
         seg = nb[lo:hi]
         assert len(seg) == 1 or max(seg) * len(seg) <= 1.3 * sum(seg) + max(seg)
+
+
+def test_eager_publish_lets_siblings_share_within_a_step(model64):
+    """Hashes published after the forward pass are too late for siblings that
+    are admitted in the same step; publishing at allocation is not."""
+    params = SamplingParams(temperature=1.0, max_tokens=8, ignore_eos=True)
+    req = Request(0, list(range(10, 50)), params, seeds=[1, 2, 3, 4])
+    base = EngineConfig(num_blocks=128, block_size=4, max_batched_tokens=256, max_num_seqs=8, prefix_cache=True)
+    late, eager = Engine(model64, base), Engine(model64, replace(base, cache_on_allocate=True))
+    assert by_key(late.run_offline([req])) == by_key(eager.run_offline([req]))
+    assert late.stats.prefix_hit_tokens == 0
+    assert eager.stats.prefix_hit_tokens == 3 * 36  # 9 full blocks (the 40th token is always recomputed)

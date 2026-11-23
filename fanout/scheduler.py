@@ -27,6 +27,11 @@ class SchedulerConfig:
     # contiguous KV region per sequence must. Never preempts, wastes memory.
     reserve_full: bool = False
     prefix_cache: bool = False
+    # Publish a block's hash as soon as it is allocated for a chunk that will
+    # fill it, instead of after the forward pass. Safe because every layer
+    # writes this step's K/V before any attention in that layer reads the
+    # cache, so a sibling admitted later in the same step can already hit it.
+    cache_on_allocate: bool = False
     watermark: float = 0.01  # fraction of blocks admission leaves free for running decodes
 
 
@@ -113,6 +118,7 @@ class Scheduler:
             self.alloc.decref(old)
             seq.block_table[first] = dst
         seq.block_table.extend(self.alloc.allocate() for _ in range(new))
+        self._publish(seq, nc + n)
         return True
 
     def _admit(self, out: SchedulerOutput, prefill_budget: int) -> None:
@@ -140,6 +146,7 @@ class Scheduler:
                 self.alloc.incref(b)
             seq.block_table = hits + [self.alloc.allocate() for _ in range(need)]
             seq.num_computed = nc
+            self._publish(seq, nc + n)
             out.prefix_hit_tokens += nc
             self.waiting.popleft()
             seq.status = Status.RUNNING
@@ -190,6 +197,14 @@ class Scheduler:
                 self.alloc.register(seq.block_table[i], seq.block_hashes[i])
 
     # ------------------------------------------------------------ prefix cache
+
+    def _publish(self, seq: Sequence, upto_tokens: int) -> None:
+        if not (self.cfg.prefix_cache and self.cfg.cache_on_allocate):
+            return
+        full = upto_tokens // self.cfg.block_size
+        self._extend_hashes(seq, full)
+        for i in range(full):
+            self.alloc.register(seq.block_table[i], seq.block_hashes[i])
 
     def _extend_hashes(self, seq: Sequence, upto: int) -> None:
         bs = self.cfg.block_size

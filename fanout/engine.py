@@ -77,6 +77,7 @@ class EngineConfig:
     reserve_full: bool = False
     fork: bool = False  # prefill each group's prompt once and fork it into n sequences
     prefix_cache: bool = False
+    cache_on_allocate: bool = False
     bucket_slack: float | None = 1.3
     check_writes: bool = False  # assert that no step writes into a shared block (tests)
 
@@ -96,6 +97,7 @@ class Engine:
                 max_model_len=cfg.max_model_len,
                 reserve_full=cfg.reserve_full,
                 prefix_cache=cfg.prefix_cache,
+                cache_on_allocate=cfg.cache_on_allocate,
             ),
             self.alloc,
         )
@@ -130,6 +132,7 @@ class Engine:
             raise RuntimeError("waiting sequence can never be admitted (KV pool or budget too small)")
         for src, dst in sched.copies:
             self.cache.copy_block(src, dst)
+            self.alloc.filled[dst] = self.alloc.filled[src]
         st.cow_copies += len(sched.copies)
         if self.cfg.check_writes:
             self._check_writes(sched.scheduled)
@@ -208,12 +211,22 @@ class Engine:
         return sum(filled.values())
 
     def _check_writes(self, scheduled) -> None:
+        """A block other sequences can read may gain new slots (an eagerly
+        published prefix block being filled) but must never have a slot it
+        already holds overwritten. Copy-on-write exists to guarantee this."""
         bs = self.cfg.block_size
+        a = self.alloc
+        for s in scheduled:
+            seq = s.seq
+            for p in range(seq.num_computed, seq.num_computed + s.num_tokens):
+                b, off = seq.block_table[p // bs], p % bs
+                if a.ref_count[b] > 1:
+                    assert off >= a.filled[b], f"overwrote slot {off} of shared block {b}"
         for s in scheduled:
             seq = s.seq
             for p in range(seq.num_computed, seq.num_computed + s.num_tokens):
                 b = seq.block_table[p // bs]
-                assert self.alloc.ref_count[b] == 1, f"write into shared block {b} at position {p}"
+                a.filled[b] = max(a.filled[b], p % bs + 1)
 
     # ------------------------------------------------------------------ loops
 

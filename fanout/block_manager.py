@@ -24,6 +24,9 @@ class BlockAllocator:
         self._block_to_hash: dict[int, int] = {}
         self._evictable: OrderedDict[int, None] = OrderedDict()
         self.peak_used = 0
+        # Slots of each block written so far; only maintained when the engine
+        # runs with check_writes, but reset here so reuse starts clean.
+        self.filled = [0] * num_blocks
 
     @property
     def num_free(self) -> int:
@@ -48,6 +51,7 @@ class BlockAllocator:
         else:
             raise OutOfBlocks
         self.ref_count[b] = 1
+        self.filled[b] = 0
         self._touch_peak()
         return b
 
