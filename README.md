@@ -82,7 +82,7 @@ python3 -m pytest -q        # 36 tests, about 7 s
 ### Setup
 
 - Model: a 3.2M-parameter byte-level GPT (4 layers, d=256, 4 heads, RoPE), trained for 12 minutes on one CPU thread on CPython's stdlib source. Held-out loss is 1.17 nats/byte. It writes plausible-looking Python and nothing more.
-- Workload: 32 prompts, each a random 64–256 byte window of held-out stdlib files, × 8 completions at temperature 1.0. Output lengths are lognormal (median 94, mean 140, p90 328), clipped to [4, 512]; 2.7% hit the cap, and 7 of the 32 groups contain one. Lengths are enforced as stops, the way vLLM's own benchmarks use `ignore_eos`, so cost does not depend on the weights.
+- Workload: 32 prompts, each a random 64–256 byte window of held-out stdlib files, × 8 completions at temperature 1.0. Output lengths are drawn from a lognormal with median 96 and σ = 0.9, rounded and clipped to [4, 512]. This draw has median 94, mean 140 and p90 328; 2.7% hit the cap, and 7 of the 32 groups contain one. Lengths are enforced as stops, the way vLLM's own benchmarks use `ignore_eos`, so cost does not depend on the weights.
 - Memory: every engine gets the same 32,768 KV token slots. Static batching gets as many rows as fit at `longest prompt + 512` (40 rows, 5 groups per batch). The contiguous engine reserves `prompt + 512` per sequence at admission. Up to 256 running sequences, a 1,024-token step budget, and 16-slot blocks.
 - Two kinds of numbers. Measured: tokens/s of this repo on one CPU thread. Modeled: the exact sequence of steps each engine executed, replayed through `fanout/costmodel.py`, a roofline for an 8B dense model with GQA (128 KiB of KV per token, so the pool is 4 GiB) on an H100 at 60% of peak FLOP/s and 80% of peak HBM bandwidth. A 4 GiB pool is less than a tenth of the roughly 50 GB an 80 GB H100 would have left for KV next to the 8B model's 16 GB of weights. With outputs this short, a pool that small is what produces the memory pressure that real GRPO batches, with thousands of rollouts and much longer outputs, run into (see "Memory" for what changes as the pool grows). Everything else (steps, tokens computed, KV held) is an exact, deterministic count.
 
@@ -168,7 +168,7 @@ The 400k row is about the 50 GB of KV an 80 GB H100 would actually have for this
 
 ### Output-length spread
 
-Static batching loses to continuous batching in two separate ways: every row reserves worst-case memory, and every batch waits for its slowest row. Holding the median output length at 96 and varying the lognormal spread pulls the two apart. 16 prompts × 8.
+Static batching loses to continuous batching in two separate ways: every row reserves worst-case memory, and every batch waits for its slowest row. Holding the median output length at 96 and varying the lognormal spread pulls the two apart. 16 prompts × 8. The main table's workload has σ = 0.9, between the last two rows.
 
 <!-- BEGIN:dispersion -->
 | sigma | static: share of compute on padding | contiguous vs static (modeled) | paged vs static (modeled) | paged vs static (CPU) |
