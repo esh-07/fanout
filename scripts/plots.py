@@ -234,14 +234,16 @@ def fig_poisson() -> None:
             r = data[ld][m]
             ax.bar(i - w / 2, r["group_latency_p50"], width=w, color=COLOR[m], edgecolor=SURFACE, linewidth=2)
             ax.bar(i + w / 2, r["group_latency_p90"], width=w, color=COLOR[m], alpha=0.45, edgecolor=SURFACE, linewidth=2)
-            ax.text(i - w / 2, r["group_latency_p50"], f"{r['group_latency_p50']:.1f}", ha="center", va="bottom", fontsize=8, color=INK)
+            ax.text(i - w / 2, r["group_latency_p50"], f"{r['group_latency_p50']:.1f}", ha="center", va="bottom", fontsize=8, color=INK,
+                    bbox=dict(boxstyle="square,pad=0.05", facecolor=SURFACE, edgecolor="none"))
             ax.text(i + w / 2, r["group_latency_p90"], f"{r['group_latency_p90']:.1f}", ha="center", va="bottom", fontsize=8, color=INK2)
         ax.set_xticks(range(len(modes)), [LABEL[m].replace(", ", ",\n") for m in modes], fontsize=8)
         ax.grid(axis="x", visible=False)
         ax.set_title(f"Arrivals at {float(ld):.0%} of capacity  (solid p50, light p90)", loc="left")
         if "straggler_alone_p50" in data:
             ax.axhline(data["straggler_alone_p50"], color=INK2, linewidth=1, linestyle=(0, (4, 3)))
-            ax.text(0.98, 0.9, "dashed: each group's longest completion\nrun alone on the GPU (p50)",
+            ax.axhline(data["straggler_alone_p90"], color=INK2, alpha=0.5, linewidth=1, linestyle=(0, (2, 3)))
+            ax.text(0.98, 0.9, "dashed: each group's longest completion\nrun alone on the GPU (dark p50, light p90)",
                     transform=ax.transAxes, ha="right", va="top", fontsize=8, color=INK2)
     axes[0].set_ylabel("modeled seconds, arrival to group done")
     fig.savefig(FIG / "poisson.png", dpi=160)
