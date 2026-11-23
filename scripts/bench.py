@@ -1,10 +1,12 @@
 """Benchmarks behind every number in the README.
 
-    python scripts/bench.py all            # ~10-15 min on one core
+    python scripts/bench.py all --jobs 4   # ~15 min on 4 cores (what bench.sh runs)
+    python scripts/bench.py all            # ~30 min, everything on one core
     python scripts/bench.py main --quick   # smoke run
 
-Each experiment writes results/<name>.json. Throughput is wall-clock on one
-CPU thread; every other metric is a deterministic count.
+Each experiment writes results/<name>.json. Measured throughput is wall-clock
+on one CPU thread; every other metric is a deterministic count or comes from
+the cost model.
 """
 
 from __future__ import annotations
