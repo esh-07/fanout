@@ -232,7 +232,7 @@ The cost model leaves out per-step scheduling and launch overhead, attention-ker
 ## Limitations
 
 - The model is tiny and the workload is short: prompts of 64 to 256 tokens, outputs with a median of 96 and a cap of 512. Reasoning-style RL produces outputs ten to a hundred times longer. That makes KV memory, and therefore paging and preemption, matter more than they do here, and it makes the prompt a smaller share of the work, which shrinks what fork saves on prefill.
-- Output lengths are forced, not chosen by the model. That keeps cost independent of the weights, but it also means no correlation between a prompt and how long its completions run. In real rollouts some prompts produce long completions for the whole group, which makes the straggler effect worse.
+- Output lengths are forced, not chosen by the model. That keeps cost independent of the weights (apart from prefix-cache hits after preemption, see "Reproduce"), but it also means no correlation between a prompt and how long its completions run. In real rollouts some prompts produce long completions for the whole group, which makes the straggler effect worse.
 - Preemption works on single sequences. A preempted child of a fork loses its share of the prompt, unless the prefix cache still has the blocks. Preempting whole groups would be the better policy for GRPO, where a group is only useful once all of it is done.
 - Eviction from the prefix cache is plain LRU over blocks. Blocks are released tail first, so a cached prefix loses its end before its start, but nothing like SGLang's radix tree tracks which prefixes are worth keeping.
 - The cost model is a roofline and nothing more (see `fanout/costmodel.py`).
@@ -249,7 +249,7 @@ python3 scripts/profile_step.py
 python3 scripts/sample.py   # needs the checkpoint
 ```
 
-Every cost is deterministic given the seeds, and so is every number the cost model produces: prompt tokens, KV held, steps, preemptions, modeled throughput and modeled latency. Only the measured CPU tokens/s depends on the machine. `bench.sh` runs the two timed experiments (the main table and the gather ablation) alone and then runs the sweeps as four parallel single-threaded processes, so the CPU columns in the sweep tables were measured under that load. The numbers in this README came from a shared 4-core Xeon VM with other jobs running, so every CPU column is noisy. Without a checkpoint, the benchmarks use a seeded random init, and every cost is the same, because output lengths don't depend on the weights.
+Every cost is deterministic given the seeds, and so is every number the cost model produces: prompt tokens, KV held, steps, preemptions, modeled throughput and modeled latency. Only the measured CPU tokens/s depends on the machine. `bench.sh` runs the two timed experiments (the main table and the gather ablation) alone and then runs the sweeps as four parallel single-threaded processes, so the CPU columns in the sweep tables were measured under that load. The numbers in this README came from a shared 4-core Xeon VM with other jobs running, so every CPU column is noisy. Without a checkpoint, the benchmarks use a seeded random init. Output lengths are forced, so almost every cost is the same. The exception is the prefix cache under preemption: block hashes cover sampled tokens too, so what a recomputed sequence finds in the cache depends on what was sampled, and the memory sweep's fork + prefix cache cells that preempt (8k and 16k) move slightly with the weights.
 
 ## Layout
 

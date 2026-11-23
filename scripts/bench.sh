@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 if [ ! -f checkpoints/char-gpt.pt ]; then
-  echo "no checkpoint (run scripts/train.sh for one); using a seeded random init, costs are the same"
+  echo "no checkpoint (run scripts/train.sh for one); using a seeded random init; costs match except the memory sweep's preempting prefix-cache cells"
 fi
 python3 scripts/bench.py all --jobs 4
 python3 scripts/plots.py

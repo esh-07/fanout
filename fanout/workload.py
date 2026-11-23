@@ -3,7 +3,8 @@
 Prompts are held-out stdlib source windows. Output lengths are drawn from a
 clipped lognormal and enforced as forced stops (`ignore_eos` plus a per-
 completion stop length), the same trick vLLM's own benchmarks use, so that cost
-depends on the length distribution and not on the weights.
+depends on the length distribution and not on the weights. The one exception is
+prefix-cache hits after preemption: block hashes include sampled tokens.
 """
 
 from __future__ import annotations
