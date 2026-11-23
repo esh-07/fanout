@@ -113,7 +113,7 @@ Reading down the table, one fix at a time:
 
 ![timeline](figures/timeline.png)
 
-The timeline shows the same thing over steps (log scale). Static batching repeatedly sags to a handful of live rows while a batch waits for its slowest member. The contiguous engine sits at its reservation limit with the pool "full" from the start. The paged engine fills the pool with real tokens. The fork engine never needs most of it.
+The timeline shows the same thing over steps (log scale). Static batching repeatedly sags to a handful of live rows while a batch waits for its slowest member. The contiguous engine hits its reservation limit by step 6 and stays there until about step 630. The paged engine climbs to the same ceiling by step 30 and holds it until about step 160. The figure plots slots held, not filled, so the two plateaus look alike; at the peak, though, 42% of the contiguous engine's slots hold a real token, against 96% for paged. The fork engine peaks at 19.2k slots, 59% of the pool, and never runs short.
 
 ### Where the step time goes on CPU
 
