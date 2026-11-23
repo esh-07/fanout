@@ -19,7 +19,7 @@ from fanout.model import load_model  # noqa: E402
 from fanout.workload import grpo_workload  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bench import BASE, CKPT  # noqa: E402
+from bench import BASE, CKPT, RESULTS  # noqa: E402
 
 OPS = {
     "KV gather (index_select)": "index_select",
@@ -68,7 +68,8 @@ def main() -> None:
     gflops = matmul_scaling()
     out = {"steps": 200, "seconds": total, "running_at_end": len(eng.scheduler.running), "share": share,
            "matmul_gflops_by_batch": gflops}
-    Path("results/profile.json").write_text(json.dumps(out, indent=1))
+    RESULTS.mkdir(exist_ok=True)
+    (RESULTS / "profile.json").write_text(json.dumps(out, indent=1))
     for k, v in share.items():
         print(f"{v:6.1%}  {k}")
     print("matmul GFLOP/s by batch:", {m: round(g) for m, g in gflops.items()})

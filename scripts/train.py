@@ -18,7 +18,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 from fanout.corpus import load_split  # noqa: E402
 from fanout.model import GPT, ModelConfig  # noqa: E402
@@ -45,7 +46,7 @@ def main() -> None:
     ap.add_argument("--batch", type=int, default=24)
     ap.add_argument("--seq", type=int, default=256)
     ap.add_argument("--lr", type=float, default=2e-3)
-    ap.add_argument("--out", default="checkpoints/char-gpt.pt")
+    ap.add_argument("--out", default=str(ROOT / "checkpoints" / "char-gpt.pt"))
     args = ap.parse_args()
 
     torch.set_num_threads(1)
@@ -90,7 +91,8 @@ def main() -> None:
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     state = {k: v.half() for k, v in model.state_dict().items()}
     torch.save({"config": cfg.__dict__, "model": state}, args.out)
-    Path("results/train_log.json").write_text(json.dumps({"log": log, "final": final}, indent=1))
+    (ROOT / "results").mkdir(exist_ok=True)
+    (ROOT / "results" / "train_log.json").write_text(json.dumps({"log": log, "final": final}, indent=1))
 
 
 if __name__ == "__main__":

@@ -7,7 +7,8 @@ from pathlib import Path
 
 import torch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 from fanout.engine import Engine, EngineConfig  # noqa: E402
 from fanout.model import load_model  # noqa: E402
@@ -18,7 +19,7 @@ PROMPT = b'def _read_header(self, fp):\n    """Read the header'
 
 def main() -> None:
     torch.set_num_threads(1)
-    model = load_model("checkpoints/char-gpt.pt")
+    model = load_model(str(ROOT / "checkpoints" / "char-gpt.pt"))
     params = SamplingParams(temperature=0.8, top_p=0.95, max_tokens=120, ignore_eos=True)
     eng = Engine(model, EngineConfig(num_blocks=256, fork=True))
     comps = eng.run_offline([Request(0, list(PROMPT), params, seeds=[1, 2, 3])])
