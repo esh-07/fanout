@@ -1,6 +1,6 @@
 # fanout
 
-A small LLM inference engine (paged KV cache, continuous batching, chunked prefill, copy-on-write group fork), written to measure what each of those buys for GRPO-style rollouts, where every prompt is sampled G times. On 32 prompts × 8 completions with long-tailed output lengths, the full stack prefills each prompt once instead of eight times and finishes in 517 steps where static batching takes 3,397. Replayed through a roofline model of an 8B model on an H100, that is 6.7× the throughput of static batching and 1.4× that of paged attention alone.
+A small LLM inference engine (paged KV cache, continuous batching, chunked prefill, copy-on-write group fork), written to measure what each of those buys for GRPO-style rollouts, where every prompt is sampled G times. On 32 prompts × 8 completions with long-tailed output lengths and a 4 GiB KV budget (32k token slots), the full stack prefills each prompt once instead of eight times and finishes in 517 steps where static batching, given the same memory, takes 3,397. Replayed through a roofline model of an 8B model on an H100, that is 6.7× the throughput of static batching and 1.4× that of paged attention alone. Much of those gaps comes from memory pressure, which a workload this small only creates because the pool is small; the memory sweep below goes up to the roughly 50 GB of KV a real H100 would have.
 
 ![main results](figures/main.png)
 
@@ -84,7 +84,7 @@ python3 -m pytest -q        # 36 tests, about 7 s
 - Model: a 3.2M-parameter byte-level GPT (4 layers, d=256, 4 heads, RoPE), trained for 12 minutes on one CPU thread on CPython's stdlib source. Held-out loss is 1.17 nats/byte. It writes plausible-looking Python and nothing more.
 - Workload: 32 prompts, each a random 64–256 byte window of held-out stdlib files, × 8 completions at temperature 1.0. Output lengths are lognormal (median 94, mean 140, p90 328), clipped to [4, 512]; 2.7% hit the cap, and 7 of the 32 groups contain one. Lengths are enforced as stops, the way vLLM's own benchmarks use `ignore_eos`, so cost does not depend on the weights.
 - Memory: every engine gets the same 32,768 KV token slots. Static batching gets as many rows as fit at `longest prompt + 512` (40 rows, 5 groups per batch). The contiguous engine reserves `prompt + 512` per sequence at admission. Up to 256 running sequences, a 1,024-token step budget, and 16-slot blocks.
-- Two kinds of numbers. Measured: tokens/s of this repo on one CPU thread. Modeled: the exact sequence of steps each engine executed, replayed through `fanout/costmodel.py`, a roofline for an 8B dense model with GQA (128 KiB of KV per token, so the pool is 4 GiB) on an H100 at 60% of peak FLOP/s and 80% of peak HBM bandwidth. Everything else (steps, tokens computed, KV held) is an exact, deterministic count.
+- Two kinds of numbers. Measured: tokens/s of this repo on one CPU thread. Modeled: the exact sequence of steps each engine executed, replayed through `fanout/costmodel.py`, a roofline for an 8B dense model with GQA (128 KiB of KV per token, so the pool is 4 GiB) on an H100 at 60% of peak FLOP/s and 80% of peak HBM bandwidth. A 4 GiB pool is less than a tenth of the roughly 50 GB an 80 GB H100 would have left for KV next to the 8B model's 16 GB of weights. With outputs this short, a pool that small is what produces the memory pressure that real GRPO batches, with thousands of rollouts and much longer outputs, run into (see "Memory" for what changes as the pool grows). Everything else (steps, tokens computed, KV held) is an exact, deterministic count.
 
 All six engines produced the same 256 completions, token for token, even in float32.
 
@@ -147,7 +147,7 @@ Prompt compute per completion falls as 1/G, as it should. Throughput doesn't kee
 
 ### Memory
 
-Same workload as the main table, KV pool from 8k to 64k token slots. Each cell is modeled tokens/s, then (mean running sequences, preemptions).
+Same workload as the main table, KV pool from 8k to 400k token slots. Each cell is modeled tokens/s, then (mean running sequences, preemptions).
 
 <!-- BEGIN:memory_sweep -->
 | KV pool | contiguous | paged | paged + fork | fork + prefix cache |
@@ -163,6 +163,8 @@ Same workload as the main table, KV pool from 8k to 64k token slots. Each cell i
 Paging's lead over up-front reservation is purely a memory effect, so it shrinks as memory gets cheaper: 2.0× at 8k slots, 1.7× at 16k, 1.4× at 32k, 1.16× at 64k. At 64k the paged engine no longer fills the pool (44.8k slots at peak), and the remaining gap is the contiguous engine still being capped by its reservations. Fork reaches the floor at 32k and gains nothing beyond it.
 
 At 8k fork is still the fastest, but it preempted 176 times, and its prompt compute jumped from 5.0k to 31.6k tokens. A preempted child gives up its share of the prompt and comes back as a full-price sequence, so under heavy memory pressure fork degrades toward plain paging. Adding the eager prefix cache lets a resumed child find its group's prompt blocks again, as long as they haven't been evicted. At 8k slots that cuts prompt compute from 31.6k to 10.3k tokens and raises modeled throughput by 23%, even though it preempts more often (229 times), because each preemption is now cheap. With enough memory the two are identical.
+
+The 400k row is about the 50 GB of KV an 80 GB H100 would actually have for this model. There every sequence's full reservation fits at once (256 × 768 is 197k slots), so the contiguous engine runs exactly the paged engine's schedule, and static batching runs all 256 rows as a single batch. What still separates the engines at that size is not memory: static batching computes padding and finished rows, and fork saves prefill.
 
 ### Output-length spread
 
@@ -205,7 +207,7 @@ The σ=0 row is also the clearest example of a gain that doesn't show up on CPU.
 
 ![poisson](figures/poisson.png)
 
-Static batching can't keep up at either rate. Its capacity on this workload is about a sixth of the fork engine's, so arrivals queue behind whole batches, and the median group waits seconds just for its first token. For the continuous engines, first-token latency is a few tens of milliseconds, and fork cuts it to 10 ms because one prefill serves all eight samples.
+Static batching can't keep up at either rate. With the 4 GiB pool, its capacity on this workload is about a sixth of the fork engine's, so arrivals queue behind whole batches, and the median group waits seconds just for its first token. For the continuous engines, first-token latency is a few tens of milliseconds, and fork cuts it to 10 ms because one prefill serves all eight samples.
 
 The group-completion numbers are more sobering. If every group's longest completion ran entirely alone, with nothing else on the GPU, those stragglers alone would take 2.14 s at the median and 3.07 s at p90 (last row of the table). The fork engine's group latencies are 2.25 s and 3.26 s, within 6% of that. For group-normalized RL the serving engine has almost nothing left to give here. The rest is the length distribution.
 
