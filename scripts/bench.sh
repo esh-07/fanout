@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Every number and figure in the README. About 15 minutes on one idle core.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+if [ ! -f checkpoints/char-gpt.pt ]; then
+  echo "no checkpoint (run scripts/train.sh for one); using a seeded random init, costs are the same"
+fi
+python3 scripts/bench.py all
+python3 scripts/plots.py
+python3 scripts/report.py > /dev/null
+echo "results/ figures/ and the README tables are up to date"

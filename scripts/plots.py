@@ -103,17 +103,19 @@ def fig_timeline() -> None:
     modes = ["static", "contiguous", "paged", "paged+fork"]
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), constrained_layout=True)
     for m in modes:
-        t = [p[0] for p in runs[m]["trace"]]
-        axes[0].plot(t, [p[1] for p in runs[m]["trace"]], color=COLOR[m], label=LABEL[m], linewidth=1.6)
-        axes[1].plot(t, [p[2] / 1000 for p in runs[m]["trace"]], color=COLOR[m], label=LABEL[m], linewidth=1.6)
-    axes[0].set_title("Sequences decoding at once", loc="left")
+        tr = runs[m]["trace"]
+        steps = range(len(tr))
+        axes[0].plot(steps, [p[1] for p in tr], color=COLOR[m], label=LABEL[m], linewidth=1.6)
+        axes[1].plot(steps, [p[2] / 1000 for p in tr], color=COLOR[m], label=LABEL[m], linewidth=1.6)
+    axes[0].set_title("Sequences still generating", loc="left")
     axes[0].set_ylabel("running sequences")
     axes[1].set_title("KV slots held (allocated or reserved)", loc="left")
     axes[1].set_ylabel("thousands of token slots")
     axes[1].axhline(32.768, color=INK2, linewidth=1, linestyle=(0, (4, 3)))
-    axes[1].text(0.2, 32.768 * 1.02, "pool size", color=INK2, fontsize=8.5, va="bottom")
+    axes[1].text(len(runs["static"]["trace"]) * 0.6, 32.768 * 1.02, "pool size", color=INK2, fontsize=8.5, va="bottom")
     for ax in axes:
-        ax.set_xlabel("wall-clock seconds (CPU)")
+        ax.set_xlabel("engine step")
+        ax.set_xscale("log")
     axes[0].legend(loc="upper right")
     fig.savefig(FIG / "timeline.png", dpi=160)
     plt.close(fig)
@@ -204,7 +206,7 @@ def fig_poisson() -> None:
         ax.set_xticks(range(len(modes)), [LABEL[m].replace(", ", ",\n") for m in modes], fontsize=8)
         ax.grid(axis="x", visible=False)
         ax.set_title(f"Arrivals at {float(ld):.0%} of capacity  (solid p50, light p90)", loc="left")
-    axes[0].set_ylabel("seconds from arrival to last completion of the group")
+    axes[0].set_ylabel("modeled seconds, arrival to group done")
     fig.savefig(FIG / "poisson.png", dpi=160)
     plt.close(fig)
 

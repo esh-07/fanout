@@ -106,20 +106,31 @@ def dispersion_table(d: dict) -> str:
                   "paged vs static (modeled)", "paged vs static (CPU)"], rows)
 
 
+def gather_table(d: dict) -> str:
+    runs = d["runs"]
+    base = runs["None"]["gathered_blocks"]
+    rows = []
+    for slack, r in runs.items():
+        label = "none (pad to longest)" if slack == "None" else slack
+        rows.append([label, f"{r['gathered_blocks'] / 1e6:.2f}M", f"{r['gathered_blocks'] / base:.2f}",
+                     f"{r['generated_tok_per_s']:,.0f}"])
+    return table(["bucket slack", "KV blocks gathered (per layer)", "relative", "measured tok/s, CPU"], rows)
+
+
 def poisson_table(d: dict) -> str:
     runs = d["runs"]
     rows = []
     for ld in [x for x in runs if x != "capacity_groups_per_s"]:
         for m in ("static", "contiguous", "paged", "paged+fork"):
             r = runs[ld][m]
-            rows.append([f"{float(ld):.0%}", NAMES[m], f"{r['ttft_p50']:.2f}", f"{r['group_latency_p50']:.1f}",
-                         f"{r['group_latency_p90']:.1f}"])
-    return table(["load", "engine", "TTFT p50 (s)", "group done p50 (s)", "group done p90 (s)"], rows)
+            rows.append([f"{float(ld):.0%}", NAMES[m], f"{r['ttft_p50'] * 1000:.0f} ms",
+                         f"{r['group_latency_p50']:.2f} s", f"{r['group_latency_p90']:.2f} s"])
+    return table(["load", "engine", "first token p50", "group done p50", "group done p90"], rows)
 
 
 def main() -> None:
     blocks = {}
-    for name, fn in [("main", main_table), ("group_sweep", group_table), ("memory_sweep", memory_table),
+    for name, fn in [("main", main_table), ("gather", gather_table), ("group_sweep", group_table), ("memory_sweep", memory_table),
                      ("dispersion", dispersion_table), ("poisson", poisson_table)]:
         d = load(name)
         if d is not None:

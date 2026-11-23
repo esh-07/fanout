@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import sys
 import time
 from pathlib import Path
 
@@ -17,8 +18,10 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from fanout.corpus import load_split
-from fanout.model import GPT, ModelConfig
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from fanout.corpus import load_split  # noqa: E402
+from fanout.model import GPT, ModelConfig  # noqa: E402
 
 
 def batches(data: np.ndarray, batch: int, seq: int, rng: np.random.Generator):
@@ -45,6 +48,7 @@ def main() -> None:
     ap.add_argument("--out", default="checkpoints/char-gpt.pt")
     args = ap.parse_args()
 
+    torch.set_num_threads(1)
     torch.manual_seed(0)
     train, heldout = load_split("train"), load_split("heldout")
     cfg = ModelConfig()
