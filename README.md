@@ -1,6 +1,6 @@
 # fanout
 
-A small LLM inference engine (paged KV cache, continuous batching, chunked prefill, copy-on-write group fork), written to measure what each of those buys for GRPO-style rollouts, where every prompt is sampled G times. On 32 prompts × 8 completions with long-tailed output lengths and a 4 GiB KV budget (32k token slots), the full stack prefills each prompt once instead of eight times and finishes in 517 steps where static batching, given the same memory, takes 3,397. Replayed through a roofline model of an 8B model on an H100, that is 6.7× the throughput of static batching and 1.4× that of paged attention alone. Much of those gaps comes from memory pressure, which a workload this small only creates because the pool is small; the memory sweep below goes up to the roughly 50 GB of KV a real H100 would have.
+A small LLM inference engine (paged KV cache, continuous batching, chunked prefill, copy-on-write group fork), written to measure what each of those buys for GRPO-style rollouts, where every prompt is sampled G times. On 32 prompts × 8 completions with long-tailed output lengths and a 4 GiB KV budget (32k token slots), the full stack prefills each prompt once instead of eight times and finishes in 517 steps where static batching, given the same memory, takes 3,397. Replayed through a roofline model of an 8B model on an H100, that is 6.7× the throughput of static batching and 1.4× that of paged attention alone (1.33× and 1.39× on two other draws of the same workload shape). Much of those gaps comes from memory pressure, which a workload this small only creates because the pool is small; the memory sweep below goes up to the roughly 50 GB of KV a real H100 would have.
 
 ![main results](figures/main.png)
 
@@ -129,7 +129,7 @@ There is no paged-attention kernel here: each step gathers every decode sequence
 
 ### Group size
 
-Same 256 completions, split as 256 prompts × 1 up to 16 prompts × 16.
+256 completions per run, split as 256 prompts × 1 up to 16 prompts × 16. Each G draws its own prompts and output lengths (seed 1, not the main table's workload), so the rows differ a little in length (29.8k to 30.6k generated tokens), and the G=8 row does not reproduce the main table: fork gains 1.33× over plain paging here and 1.44× there. In the arrow columns each cell reads plain paged → paged + fork, and prompt tokens include recompute after preemption; the speedup columns are paged + fork over plain paged.
 
 <!-- BEGIN:group_sweep -->
 | G | prompt tokens per completion | peak KV held | mean running | modeled speedup | CPU speedup |
@@ -143,11 +143,11 @@ Same 256 completions, split as 256 prompts × 1 up to 16 prompts × 16.
 
 ![group sweep](figures/group_sweep.png)
 
-Prompt compute per completion falls as 1/G, as it should. Throughput doesn't keep up. The modeled gain from forking is 1.19× at G=2 and 1.33× at G=4, and then it barely moves (1.33× at G=8, 1.38× at G=16). From G=4 on, the fork engine is no longer short of memory (22.8k of 32.8k slots at peak), and its step count is within 2% of the 512-token longest completion. What's left to save is prefill, and that has diminishing returns: going from G=1 to G=2 removes half of all prompt compute, while going from G=8 to G=16 removes one sixteenth. On CPU the gain keeps growing with G (last column), because there prefill is a larger share of the cost and extra concurrency is worth less.
+Prompt compute per completion falls as 1/G, as it should. Throughput doesn't keep up. The modeled gain from forking is 1.19× at G=2 and 1.33× at G=4, and then it changes little (1.33× at G=8, 1.38× at G=16). Differences that small are within what the workload draw alone moves: the same 32 × 8 setup gives 1.44× on the main table's draw, 1.33× here and 1.39× on the memory sweep's. From G=4 on, the fork engine is no longer short of memory (22.8k of 32.8k slots at peak), and its step count is within 2% of the 512-token longest completion. What's left to save is prefill, and that has diminishing returns: going from G=1 to G=2 removes half of all prompt compute, while going from G=8 to G=16 removes one sixteenth. On CPU the gain keeps growing with G (last column), because there prefill is a larger share of the cost and extra concurrency is worth less.
 
 ### Memory
 
-Same workload as the main table, KV pool from 8k to 400k token slots. Each cell is modeled tokens/s, then (mean running sequences, preemptions).
+Same shape of workload as the main table (32 prompts × 8, the same prompt- and output-length distributions), but a different draw (seed 2: 33.4k generated and 5.0k prompt tokens, against 35.8k and 5.3k), so the 32k row is close to the main table but not identical. KV pool from 8k to 400k token slots. Each cell is modeled tokens/s, then (mean running sequences, preemptions).
 
 <!-- BEGIN:memory_sweep -->
 | KV pool | contiguous | paged | paged + fork | fork + prefix cache |
@@ -162,7 +162,7 @@ Same workload as the main table, KV pool from 8k to 400k token slots. Each cell 
 
 Paging's lead over up-front reservation is purely a memory effect, so it shrinks as memory gets cheaper: 2.0× at 8k slots, 1.7× at 16k, 1.4× at 32k, 1.16× at 64k. At 64k the paged engine no longer fills the pool (44.8k slots at peak), and the remaining gap is the contiguous engine still being capped by its reservations. Fork reaches the floor at 32k and gains nothing beyond it.
 
-At 8k fork is still the fastest, but it preempted 176 times, and its prompt compute jumped from 5.0k to 31.6k tokens. A preempted child gives up its share of the prompt and comes back as a full-price sequence, so under heavy memory pressure fork degrades toward plain paging. Adding the eager prefix cache lets a resumed child find its group's prompt blocks again, as long as they haven't been evicted. At 8k slots that cuts prompt compute from 31.6k to 10.3k tokens and raises modeled throughput by 23%, even though it preempts more often (229 times), because each preemption is now cheap. With enough memory the two are identical.
+At 8k fork is still the fastest, but it preempted 176 times, and its prompt compute jumped from 5.0k (one prefill per prompt on this draw) to 31.6k tokens. A preempted child gives up its share of the prompt and comes back as a full-price sequence, so under heavy memory pressure fork degrades toward plain paging. Adding the eager prefix cache lets a resumed child find its group's prompt blocks again, as long as they haven't been evicted. At 8k slots that cuts prompt compute from 31.6k to 10.3k tokens and raises modeled throughput by 23%, even though it preempts more often (229 times), because each preemption is now cheap. With enough memory the two are identical.
 
 The 400k row is about the 50 GB of KV an 80 GB H100 would actually have for this model. There every sequence's full reservation fits at once (256 × 768 is 197k slots), so the contiguous engine runs exactly the paged engine's schedule, and static batching runs all 256 rows as a single batch. What still separates the engines at that size is not memory: static batching computes padding and finished rows, and fork saves prefill.
 
