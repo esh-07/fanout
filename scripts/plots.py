@@ -44,7 +44,7 @@ plt.rcParams.update(
         "axes.labelcolor": INK2,
         "axes.titlecolor": INK,
         "axes.titlesize": 10.5,
-        "axes.titleweight": "semibold",
+        "axes.titleweight": "bold",
         "axes.labelsize": 9.5,
         "xtick.color": INK2,
         "ytick.color": INK2,
@@ -156,7 +156,7 @@ def fig_group_sweep() -> None:
 def fig_memory_sweep() -> None:
     runs = load("memory_sweep")["runs"]
     pools = sorted(runs, key=int)
-    x = [int(p) / 1000 for p in pools]
+    x = [int(p) // 1024 for p in pools]
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), constrained_layout=True)
     for m in ("contiguous", "paged", "paged+fork", "paged+fork+apc"):
         if m not in runs[pools[0]]:
@@ -213,8 +213,8 @@ def fig_poisson() -> None:
         ax.set_title(f"Arrivals at {float(ld):.0%} of capacity  (solid p50, light p90)", loc="left")
         if "straggler_alone_p50" in data:
             ax.axhline(data["straggler_alone_p50"], color=INK2, linewidth=1, linestyle=(0, (4, 3)))
-            ax.text(len(modes) - 0.5, data["straggler_alone_p50"], "longest completion alone, p50", ha="right",
-                    va="bottom", fontsize=8, color=INK2)
+            ax.text(0.98, 0.9, "dashed: each group's longest completion\nrun alone on the GPU (p50)",
+                    transform=ax.transAxes, ha="right", va="top", fontsize=8, color=INK2)
     axes[0].set_ylabel("modeled seconds, arrival to group done")
     fig.savefig(FIG / "poisson.png", dpi=160)
     plt.close(fig)
