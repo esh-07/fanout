@@ -96,9 +96,6 @@ class StaticBatchEngine:
         st.prompt_tokens_computed += sum(len(r.prompt) for r, _ in rows)
         st.padded_token_slots += int(pad.sum())
         held = B * (P + cap)
-        if held > st.peak_kv_tokens:
-            st.peak_kv_tokens = held
-            st.live_at_peak = sum(len(r.prompt) for r, _ in rows)  # grows during decode; lower bound
 
         out = [[] for _ in rows]
         first = [0.0] * B
@@ -120,6 +117,10 @@ class StaticBatchEngine:
                     still.append(b)
             active = still
             if not active:
+                # Live tokens peak at the end of a batch; held is fixed for its whole life.
+                live = sum(len(r.prompt) + len(o) for (r, _), o in zip(rows, out))
+                if held > st.peak_kv_tokens or (held == st.peak_kv_tokens and live > st.live_at_peak):
+                    st.peak_kv_tokens, st.live_at_peak = held, live
                 break
             # Every row runs, finished or not: that is what static batching costs.
             last = torch.tensor([out[b][-1] if out[b] else 0 for b in range(B)])
