@@ -78,17 +78,26 @@ def group_table(d: dict) -> str:
     return table(["G", "prompt tokens per completion", "peak KV held", "mean running", "modeled speedup", "CPU speedup"], rows)
 
 
+MEMORY_COLUMNS = {
+    "static": "static",
+    "contiguous": "contiguous",
+    "paged": "paged",
+    "paged+fork": "paged + fork",
+    "paged+fork+apc": "fork + prefix cache",
+}
+
+
 def memory_table(d: dict) -> str:
     runs = d["runs"]
+    pools = sorted(runs, key=int)
+    modes = [m for m in MEMORY_COLUMNS if all(m in runs[p] for p in pools)]
     rows = []
-    for pool in sorted(runs, key=int):
+    for pool in pools:
         r = runs[pool]
         rows.append([f"{int(pool) // 1024}k"] + [
-            f"{r[m]['est_gpu_tok_per_s']:,.0f} ({r[m]['mean_running']:.0f}, {r[m]['preemptions']})"
-            for m in ("contiguous", "paged", "paged+fork", "paged+fork+apc")
-            if m in r
+            f"{r[m]['est_gpu_tok_per_s']:,.0f} ({r[m]['mean_running']:.0f}, {r[m]['preemptions']})" for m in modes
         ])
-    return table(["KV pool", "contiguous", "paged", "paged + fork", "fork + prefix cache"], rows)
+    return table(["KV pool"] + [MEMORY_COLUMNS[m] for m in modes], rows)
 
 
 def dispersion_table(d: dict) -> str:

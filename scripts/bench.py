@@ -159,12 +159,14 @@ def exp_group_sweep(model, quick: bool) -> dict:
 
 
 def exp_memory_sweep(model, quick: bool) -> dict:
+    """KV pool from 8k token slots up to 400k, about what an 80 GB H100 has left
+    for KV next to an 8B model's weights (400k x 128 KiB = 50 GiB)."""
     n = 8 if quick else 32
     reqs = grpo_workload(n, 8, seed=2)
     out = {}
-    for pool in (8192, 16384, 32768, 65536):
+    for pool in (8192, 16384, 32768, 65536, 409600):
         out[pool] = {}
-        for mode in ("contiguous", "paged", "paged+fork", "paged+fork+apc"):
+        for mode in ("static", "contiguous", "paged", "paged+fork", "paged+fork+apc"):
             r, _ = run(model, mode, reqs, pool)
             log(f"pool={pool}", mode, r)
             out[pool][mode] = r

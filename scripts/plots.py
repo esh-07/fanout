@@ -158,7 +158,7 @@ def fig_memory_sweep() -> None:
     pools = sorted(runs, key=int)
     x = [int(p) // 1024 for p in pools]
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), constrained_layout=True)
-    for m in ("contiguous", "paged", "paged+fork", "paged+fork+apc"):
+    for m in ("static", "contiguous", "paged", "paged+fork", "paged+fork+apc"):
         if m not in runs[pools[0]]:
             continue
         axes[0].plot(x, [runs[p][m]["est_gpu_tok_per_s"] for p in pools], marker=MARKER[m], color=COLOR[m], label=LABEL[m])
