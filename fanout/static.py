@@ -14,7 +14,7 @@ import time
 import torch
 import torch.nn.functional as F
 
-from fanout.engine import Completion, Stats
+from fanout.engine import Completion, Stats, step_work
 from fanout.model import EOS, GPT
 from fanout.sampler import sample
 from fanout.sequence import Request
@@ -28,8 +28,8 @@ class StaticBatchEngine:
         cfg = model.cfg
         dtype = next(model.parameters()).dtype
         shape = (cfg.n_layer, max_rows, cfg.n_head, max_model_len, cfg.head_dim)
-        self.k = torch.zeros(shape, dtype=dtype)
-        self.v = torch.zeros(shape, dtype=dtype)
+        self.k = torch.empty(shape, dtype=dtype).fill_(0)  # touch pages now, not mid-run
+        self.v = torch.empty(shape, dtype=dtype).fill_(0)
         self.stats = Stats()
         self.completions: list[Completion] = []
         self._t0 = time.perf_counter()
@@ -85,6 +85,7 @@ class StaticBatchEngine:
         logits = m.lm_head(x[:, -1])
 
         st.steps += 1
+        st.work.append(step_work([(P, 0)] * B))
         st.tokens_computed += B * P
         st.prompt_tokens_computed += sum(len(r.prompt) for r, _ in rows)
         st.padded_token_slots += int(pad.sum())
@@ -131,6 +132,7 @@ class StaticBatchEngine:
                 x = x + blk.mlp(blk.ln2(x))
             logits = m.lm_head(x[:, 0])
             st.steps += 1
+            st.work.append(step_work([(1, cur)] * B))
             st.tokens_computed += B
             st.padded_token_slots += B - len(active)
             cur += 1

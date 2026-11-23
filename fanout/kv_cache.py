@@ -20,10 +20,13 @@ class PagedKVCache:
         self.block_size = block_size
         self.num_blocks = num_blocks
         shape = (cfg.n_layer, num_blocks, block_size, cfg.n_head, cfg.head_dim)
-        self.k = torch.zeros(shape, dtype=dtype)
-        self.v = torch.zeros(shape, dtype=dtype)
-        self._ws_k = torch.empty(0, block_size, cfg.n_head, cfg.head_dim, dtype=dtype)
-        self._ws_v = torch.empty_like(self._ws_k)
+        # fill_ rather than torch.zeros: zeros can be lazily mapped, and then the
+        # first step to touch each page pays for it inside a timed run.
+        self.k = torch.empty(shape, dtype=dtype).fill_(0)
+        self.v = torch.empty(shape, dtype=dtype).fill_(0)
+        ws = (num_blocks, block_size, cfg.n_head, cfg.head_dim)
+        self._ws_k = torch.empty(ws, dtype=dtype).fill_(0)
+        self._ws_v = torch.empty(ws, dtype=dtype).fill_(0)
 
     def write(self, layer: int, slots: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> None:
         H, Dh = k.shape[-2:]

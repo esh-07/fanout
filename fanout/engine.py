@@ -43,11 +43,28 @@ class Stats:
     live_at_peak: int = 0  # of those, slots holding a real token
     wall_seconds: float = 0.0
     trace: list[tuple[float, int, int]] = field(default_factory=list)  # (t, running seqs, kv slots held)
+    # Per-step work, for replaying a run through a cost model (scripts/roofline.py):
+    # (decode rows, sum of decode context lengths, prefill tokens, prefill query-key pairs, prefill keys read)
+    work: list[tuple[int, int, int, int, int]] = field(default_factory=list)
 
     def as_dict(self) -> dict:
-        d = {k: v for k, v in self.__dict__.items() if k != "trace"}
+        d = {k: v for k, v in self.__dict__.items() if k not in ("trace", "work")}
         d["generated_tok_per_s"] = self.generated_tokens / self.wall_seconds if self.wall_seconds else 0.0
         return d
+
+
+def step_work(chunks) -> tuple[int, int, int, int, int]:
+    """Summarize one step from (tokens, start position) per scheduled chunk."""
+    nd = dctx = npf = pairs = keys = 0
+    for n, p0 in chunks:
+        if n == 1:
+            nd += 1
+            dctx += p0 + 1
+        else:
+            npf += n
+            pairs += n * p0 + n * (n + 1) // 2
+            keys += p0 + n
+    return nd, dctx, npf, pairs, keys
 
 
 @dataclass(frozen=True)
@@ -120,6 +137,7 @@ class Engine:
         logits, rows = self.runner.execute(sched.scheduled)
 
         st.steps += 1
+        st.work.append(step_work((s.num_tokens, s.seq.num_computed) for s in sched.scheduled))
         for s in sched.scheduled:
             seq, n, p0 = s.seq, s.num_tokens, s.seq.num_computed
             st.tokens_computed += n
