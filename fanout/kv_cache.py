@@ -41,7 +41,8 @@ class PagedKVCache:
         """Copy the given blocks into the workspace; returns views [n, bs, H, Dh].
 
         The workspace is reused across layers and steps and was written at
-        construction, so a gather neither allocates nor faults in new pages.
+        construction, so gathers don't keep allocating and faulting in new
+        pages (it only grows, unfilled, if a padded gather outgrows it).
         """
         n = block_ids.numel()
         if n > self._ws_k.shape[0]:
