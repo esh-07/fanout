@@ -91,8 +91,21 @@ def fig_main() -> None:
           "Modeled: 8B model on one H100", "generated tokens / s (roofline replay of the same steps)")
     _barh(axes[0, 1], modes, [runs[m]["generated_tok_per_s"] for m in modes], lambda v: f"{v:,.0f}",
           "Measured: this repo's 3.2M model, 1 CPU thread", "generated tokens / s")
-    _barh(axes[1, 0], modes, [runs[m]["peak_kv_tokens"] / 1000 for m in modes], lambda v: f"{v:.1f}k",
-          "Peak KV slots held", "thousands of token slots (pool = 32.8k)")
+    ax = axes[1, 0]
+    held = [runs[m]["peak_kv_tokens"] / 1000 for m in modes]
+    live = [runs[m]["live_at_peak"] / 1000 for m in modes]
+    y = range(len(modes))
+    ax.barh(y, held, color=[COLOR[m] for m in modes], alpha=0.35, height=0.62, edgecolor=SURFACE, linewidth=2)
+    ax.barh(y, live, color=[COLOR[m] for m in modes], height=0.62, edgecolor=SURFACE, linewidth=2)
+    ax.set_yticks(list(y), [LABEL[m] for m in modes])
+    ax.invert_yaxis()
+    ax.grid(axis="y", visible=False)
+    top = max(held)
+    for i, (h, lv) in enumerate(zip(held, live)):
+        ax.text(h + top * 0.015, i, f"{h:.1f}k held / {lv:.1f}k live", va="center", color=INK, fontsize=8.5)
+    ax.set_xlim(0, top * 1.35)
+    ax.set_title("Peak KV slots: held (light), holding a real token (dark)", loc="left")
+    ax.set_xlabel("thousands of token slots (pool = 32.8k)")
     _barh(axes[1, 1], modes, [runs[m]["prompt_tokens_computed"] / 1000 for m in modes], lambda v: f"{v:.1f}k",
           "Prompt tokens run through the model", "thousands of tokens")
     for ax in axes[:, 1]:
