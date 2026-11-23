@@ -36,6 +36,12 @@ def k(v: float) -> str:
     return f"{v / 1000:.1f}k"
 
 
+def prompt_padding(r: dict) -> int:
+    """Left-pad prompt positions a static-batching run computed: its prefill
+    steps cover batch rows x longest prompt, but it counts only real tokens."""
+    return sum(w[2] for w in r.get("work", [])) - r["prompt_tokens_computed"]
+
+
 def main_table(d: dict) -> str:
     runs = d["runs"]
     base_gpu = runs["static"]["est_gpu_tok_per_s"]
@@ -51,7 +57,7 @@ def main_table(d: dict) -> str:
             f"{r['generated_tok_per_s']:,.0f} ({r['generated_tok_per_s'] / base_cpu:.2f}x)",
             f"{r['mean_running']:.0f}",
             f"{k(r['peak_kv_tokens'])} / {k(r['live_at_peak'])}",
-            k(r["prompt_tokens_computed"]),
+            k(r["prompt_tokens_computed"]) + (f" + {k(prompt_padding(r))} padding" if m == "static" and "work" in r else ""),
             f"{r['computed_per_generated']:.2f}",
             str(r["preemptions"]),
         ])

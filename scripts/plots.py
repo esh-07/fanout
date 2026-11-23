@@ -106,8 +106,23 @@ def fig_main() -> None:
     ax.set_xlim(0, top * 1.35)
     ax.set_title("Peak KV slots: held (light), holding a real token (dark)", loc="left")
     ax.set_xlabel("thousands of token slots (pool = 32.8k)")
-    _barh(axes[1, 1], modes, [runs[m]["prompt_tokens_computed"] / 1000 for m in modes], lambda v: f"{v:.1f}k",
-          "Prompt tokens run through the model", "thousands of tokens")
+    ax = axes[1, 1]
+    real = [runs[m]["prompt_tokens_computed"] / 1000 for m in modes]
+    # static batching also runs left padding through the model; its prefill steps cover rows x longest prompt
+    total = [sum(w[2] for w in runs[m]["work"]) / 1000 if m == "static" else v for m, v in zip(modes, real)]
+    y = range(len(modes))
+    ax.barh(y, total, color=[COLOR[m] for m in modes], alpha=0.35, height=0.62, edgecolor=SURFACE, linewidth=2)
+    ax.barh(y, real, color=[COLOR[m] for m in modes], height=0.62, edgecolor=SURFACE, linewidth=2)
+    ax.set_yticks(list(y), [LABEL[m] for m in modes])
+    ax.invert_yaxis()
+    ax.grid(axis="y", visible=False)
+    top = max(total)
+    for i, (t, v) in enumerate(zip(total, real)):
+        label = f"{v:.1f}k + {t - v:.1f}k padding" if t > v else f"{v:.1f}k"
+        ax.text(t + top * 0.015, i, label, va="center", color=INK, fontsize=8.5)
+    ax.set_xlim(0, top * 1.45)
+    ax.set_title("Prompt tokens run through the model (light: padding)", loc="left")
+    ax.set_xlabel("thousands of tokens")
     for ax in axes[:, 1]:
         ax.set_yticklabels([])
     fig.savefig(FIG / "main.png", dpi=160)

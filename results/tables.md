@@ -2,7 +2,7 @@
 
 | engine | modeled tok/s, 8B on H100 | measured tok/s, CPU | mean running | peak KV held / live | prompt tokens computed | computed per generated | preemptions |
 |:---|---:|---:|---:|---:|---:|---:|---:|
-| static batching | 1,448 (1.00x) | 429 (1.00x) | 10 | 30.5k / 13.0k | 42.3k | 5.10 | 0 |
+| static batching | 1,448 (1.00x) | 429 (1.00x) | 10 | 30.5k / 13.0k | 42.3k + 17.1k padding | 5.10 | 0 |
 | continuous, contiguous KV | 4,698 (3.24x) | 1,163 (2.71x) | 31 | 32.4k / 13.8k | 42.3k | 2.17 | 0 |
 | continuous, paged KV | 6,698 (4.63x) | 1,161 (2.70x) | 54 | 32.7k / 31.5k | 43.9k | 2.22 | 9 |
 | paged + prefix cache | 8,367 (5.78x) | 1,270 (2.96x) | 66 | 31.2k / 29.3k | 24.5k | 1.68 | 0 |
