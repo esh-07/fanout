@@ -119,7 +119,7 @@ def dispersion_table(d: dict) -> str:
             f"{p['est_gpu_tok_per_s'] / st['est_gpu_tok_per_s']:.2f}x",
             f"{p['generated_tok_per_s'] / st['generated_tok_per_s']:.2f}x",
         ])
-    return table(["sigma", "static: share of compute on padding", "contiguous vs static (modeled)",
+    return table(["sigma", "static: share of compute on padding or finished rows", "contiguous vs static (modeled)",
                   "paged vs static (modeled)", "paged vs static (CPU)"], rows)
 
 

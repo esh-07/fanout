@@ -33,6 +33,10 @@ PAGED_CONFIGS = {
     "fork-prefix-tight": EngineConfig(
         num_blocks=34, block_size=4, max_batched_tokens=16, max_num_seqs=9, fork=True, prefix_cache=True
     ),
+    "fork-prefix-eager-tight": EngineConfig(
+        num_blocks=34, block_size=4, max_batched_tokens=16, max_num_seqs=9, fork=True, prefix_cache=True,
+        cache_on_allocate=True,
+    ),
     "reserve": EngineConfig(num_blocks=200, block_size=4, max_batched_tokens=16, max_num_seqs=8, reserve_full=True),
     "no-buckets": EngineConfig(num_blocks=128, block_size=4, max_batched_tokens=16, max_num_seqs=8, bucket_slack=None),
 }

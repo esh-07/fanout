@@ -39,7 +39,7 @@
 
 ## dispersion
 
-| sigma | static: share of compute on padding | contiguous vs static (modeled) | paged vs static (modeled) | paged vs static (CPU) |
+| sigma | static: share of compute on padding or finished rows | contiguous vs static (modeled) | paged vs static (modeled) | paged vs static (CPU) |
 |:---|---:|---:|---:|---:|
 | 0.0 | 22% | 1.40x | 2.65x | 1.20x |
 | 0.4 | 48% | 2.60x | 2.72x | 2.16x |

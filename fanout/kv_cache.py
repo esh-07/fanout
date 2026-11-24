@@ -20,8 +20,10 @@ class PagedKVCache:
         self.block_size = block_size
         self.num_blocks = num_blocks
         shape = (cfg.n_layer, num_blocks, block_size, cfg.n_head, cfg.head_dim)
-        # Write every page now, at construction, so that no timed step pays for
-        # first-touch page faults (torch.empty maps nothing until written).
+        # Write every page now, at construction, so that timed steps don't pay
+        # for first-touch page faults (torch.empty maps nothing until written).
+        # The gather workspace can still be regrown, unfilled, by an oversized
+        # gather (see gather).
         self.k = torch.empty(shape, dtype=dtype).fill_(0)
         self.v = torch.empty(shape, dtype=dtype).fill_(0)
         ws = (num_blocks, block_size, cfg.n_head, cfg.head_dim)
@@ -42,7 +44,8 @@ class PagedKVCache:
 
         The workspace is reused across layers and steps and was written at
         construction, so gathers don't keep allocating and faulting in new
-        pages (it only grows, unfilled, if a padded gather outgrows it).
+        pages (it grows, unfilled, if one call gathers more blocks than the pool holds,
+        which padding or blocks shared between sequences can cause).
         """
         n = block_ids.numel()
         if n > self._ws_k.shape[0]:

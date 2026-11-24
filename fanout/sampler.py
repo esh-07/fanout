@@ -1,9 +1,10 @@
 """Temperature / top-p sampling with one RNG stream per sequence.
 
 Each sampled token consumes exactly one uniform from its sequence's own
-generator, and all math is row-wise, so a sequence's output does not depend on
-what else happens to share its batch, on preemption, or on which engine runs
-it. That property is what lets tests compare engines token for token.
+generator, and all math is row-wise, so given its logits, a sequence's sampled
+token does not depend on what else happens to share its batch, on preemption,
+or on which engine runs it. With a float64 model the logits don't move enough
+to matter either, which is what lets tests compare engines token for token.
 """
 
 from __future__ import annotations

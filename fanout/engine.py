@@ -45,7 +45,7 @@ class Stats:
     live_at_peak: int = 0  # of those, slots holding a real token
     wall_seconds: float = 0.0
     trace: list[tuple[float, int, int]] = field(default_factory=list)  # (t, running seqs, kv slots held)
-    # Per-step work, for replaying a run through a cost model (scripts/roofline.py):
+    # Per-step work, for replaying a run through a cost model (fanout/costmodel.py):
     # (decode rows, sum of decode context lengths, prefill tokens, prefill query-key pairs, prefill keys read)
     work: list[tuple[int, int, int, int, int]] = field(default_factory=list)
 
